@@ -26,9 +26,8 @@ function writeCache(data) {
 
 function stripHtml(html) {
   if (typeof document === "undefined") return html;
-  const tmp = document.createElement("div");
-  tmp.innerHTML = html;
-  return (tmp.textContent || "").trim();
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  return (parsed.body.textContent || "").trim();
 }
 
 function normalizeItems(items) {
