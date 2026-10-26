@@ -75,8 +75,10 @@ const EDIT_FIELD_SPANS = {
 
 const isArchived = (lead) => /\[\[CRM_ARCHIVE:v1\|/.test(String(lead?.flags || ""));
 
-export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatchLead, onEditLead, onArchiveLead, onRestoreLead }) {
+export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatchLead, onEditLead, onLogNote, onArchiveLead, onRestoreLead }) {
   const closeBtnRef = useRef(null);
+  const drawerRef = useRef(null);
+  const previousFocusRef = useRef(null);
   const [showAttribution, setShowAttribution] = useState(false);
   const [showTimeline, setShowTimeline] = useState(false);
   const [showScoreExplain, setShowScoreExplain] = useState(true);
@@ -99,6 +101,58 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
   const [sensitiveError, setSensitiveError] = useState("");
   const scoringPopoverRef = useRef(null);
   const scoringHoverTimerRef = useRef(null);
+  const scoringScrollTimerRef = useRef(null);
+  const phoneCopiedTimerRef = useRef(null);
+  const stageScrollTimerRef = useRef(null);
+  const notesStatusTimerRef = useRef(null);
+  const notesInFlightRef = useRef(false);
+  const notesLeadIdRef = useRef(lead?.lead_id);
+  const notesTextRef = useRef(lead?.observaciones_seguimiento || "");
+  const notesSavedValueRef = useRef(lead?.observaciones_seguimiento || "");
+  const onEditLeadRef = useRef(onEditLead);
+  const isMountedRef = useRef(false);
+  onEditLeadRef.current = onEditLead;
+
+  const clearNotesStatusTimer = () => {
+    if (notesStatusTimerRef.current) {
+      clearTimeout(notesStatusTimerRef.current);
+      notesStatusTimerRef.current = null;
+    }
+  };
+
+  const scheduleNotesStatusReset = () => {
+    clearNotesStatusTimer();
+    if (!isMountedRef.current) return;
+    notesStatusTimerRef.current = setTimeout(() => {
+      notesStatusTimerRef.current = null;
+      if (isMountedRef.current) setNotesStatus("idle");
+    }, 2000);
+  };
+
+  const flushDirtyIrvingNotes = () => {
+    const leadId = notesLeadIdRef.current;
+    const trimmed = notesTextRef.current.trim();
+    const savedValue = notesSavedValueRef.current.trim();
+    if (!leadId || !onEditLeadRef.current || !trimmed || trimmed === savedValue) return;
+    Promise.resolve(onEditLeadRef.current({
+      leadId,
+      changes: { observaciones_seguimiento: trimmed },
+      reason: "Observaciones de seguimiento actualizadas",
+    })).catch(() => {});
+  };
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      clearNotesStatusTimer();
+      [scoringHoverTimerRef, scoringScrollTimerRef, phoneCopiedTimerRef, stageScrollTimerRef]
+        .forEach((timerRef) => {
+          if (timerRef.current) clearTimeout(timerRef.current);
+          timerRef.current = null;
+        });
+    };
+  }, []);
 
   // Cerrar popover con Escape (para accesibilidad por teclado).
   useEffect(() => {
@@ -126,14 +180,18 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
     setScoringPopoverOpen(false);
     setShowScoreExplain(true);
     setExplainTab("bars");
-    setTimeout(() => {
+    if (scoringScrollTimerRef.current) clearTimeout(scoringScrollTimerRef.current);
+    scoringScrollTimerRef.current = setTimeout(() => {
+      scoringScrollTimerRef.current = null;
       document.getElementById("scoring-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 0);
   };
 
   const scrollToAnchor = (id) => {
     setScoringPopoverOpen(false);
-    setTimeout(() => {
+    if (scoringScrollTimerRef.current) clearTimeout(scoringScrollTimerRef.current);
+    scoringScrollTimerRef.current = setTimeout(() => {
+      scoringScrollTimerRef.current = null;
       document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 0);
   };
@@ -161,17 +219,54 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
     }
   };
 
+  // Recarga el historial y lo pinta solo si el drawer sigue en el mismo lead.
+  const refreshTouchEvents = (leadId) =>
+    fetchTouchEvents(leadId, { force: true })
+      .then((data) => {
+        if (!isMountedRef.current || notesLeadIdRef.current !== leadId) return;
+        if (Array.isArray(data?.events)) setTouchEvents(data.events);
+      })
+      .catch(() => {});
+
   const saveIrvingNotes = async () => {
-    if (!lead || !onEditLead || notesStatus === "saving") return;
-    const trimmed = irvingNotes.trim();
-    if (trimmed === (lead.observaciones_seguimiento || "").trim()) return;
+    if (!lead || !onEditLead || notesInFlightRef.current || notesStatus === "saving") return;
+    const trimmed = notesTextRef.current.trim();
+    if (trimmed === (lead.observaciones_seguimiento || "").trim() || trimmed === notesSavedValueRef.current.trim()) return;
+    clearNotesStatusTimer();
+    notesInFlightRef.current = true;
     setNotesStatus("saving");
     try {
       await onEditLead({ leadId: lead.lead_id, changes: { observaciones_seguimiento: trimmed }, reason: "Observaciones de seguimiento actualizadas" });
+      notesSavedValueRef.current = trimmed;
       setNotesStatus("saved");
-      setTimeout(() => setNotesStatus("idle"), 2000);
+      scheduleNotesStatusReset();
+      refreshTouchEvents(lead.lead_id);
     } catch {
       setNotesStatus("error");
+    } finally {
+      notesInFlightRef.current = false;
+    }
+  };
+
+  const saveIrvingNotesWithLog = async () => {
+    if (!lead || !onLogNote || notesInFlightRef.current || notesStatus === "saving") return;
+    const leadId = lead.lead_id;
+    const trimmed = notesTextRef.current.trim();
+    if (!trimmed) return;
+    clearNotesStatusTimer();
+    notesInFlightRef.current = true;
+    setNotesStatus("saving");
+    try {
+      // App.handleLogNote escribe la nota, parchea el lead en memoria y muestra el toast.
+      await onLogNote({ leadId, note: trimmed });
+      notesSavedValueRef.current = trimmed;
+      setNotesStatus("saved");
+      scheduleNotesStatusReset();
+      refreshTouchEvents(leadId);
+    } catch {
+      setNotesStatus("error");
+    } finally {
+      notesInFlightRef.current = false;
     }
   };
 
@@ -241,7 +336,11 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
     try {
       await navigator.clipboard.writeText(String(lead.whatsapp));
       setPhoneCopied(true);
-      setTimeout(() => setPhoneCopied(false), 1500);
+      if (phoneCopiedTimerRef.current) clearTimeout(phoneCopiedTimerRef.current);
+      phoneCopiedTimerRef.current = setTimeout(() => {
+        phoneCopiedTimerRef.current = null;
+        if (isMountedRef.current) setPhoneCopied(false);
+      }, 1500);
     } catch {
       // ignorar
     }
@@ -287,24 +386,100 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
   };
 
   useEffect(() => {
+    clearNotesStatusTimer();
+    notesLeadIdRef.current = lead?.lead_id;
+    const savedValue = lead?.observaciones_seguimiento || "";
+    notesSavedValueRef.current = savedValue;
+    notesTextRef.current = savedValue;
     setIrvingNotes(lead?.observaciones_seguimiento || "");
     setNotesStatus("idle");
+    return () => {
+      clearNotesStatusTimer();
+      flushDirtyIrvingNotes();
+    };
   }, [lead?.lead_id]);
 
+  const handleNotesChange = (value) => {
+    notesTextRef.current = value;
+    setIrvingNotes(value);
+  };
+
+  const isOpen = Boolean(lead);
+
   useEffect(() => {
-    if (!lead) return;
+    if (!isOpen) return;
     const handleKey = (e) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        const hasSensitiveModal = document.querySelector(".sensitive-modal");
+        const hasScoringPopover = document.querySelector(".lead-drawer-scoring-popover");
+        if (hasSensitiveModal || hasScoringPopover || isEditableTarget(e.target)) return;
+        onClose();
+        return;
+      }
+
+      if (e.key !== "Tab") return;
+      if (document.querySelector(".sensitive-modal")) return;
+      const drawer = drawerRef.current;
+      if (!drawer) return;
+      const focusable = getFocusableElements(drawer);
+      if (!focusable.length) return;
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const activeElement = document.activeElement;
+      if (e.shiftKey) {
+        if (activeElement === first || !drawer.contains(activeElement)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (activeElement === last || !drawer.contains(activeElement)) {
+        e.preventDefault();
+        first.focus();
+      }
     };
     document.addEventListener("keydown", handleKey);
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    closeBtnRef.current?.focus();
     return () => {
       document.removeEventListener("keydown", handleKey);
       document.body.style.overflow = prevOverflow;
     };
-  }, [lead, onClose]);
+  }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      const previousFocus = previousFocusRef.current;
+      if (previousFocus?.isConnected) previousFocus.focus();
+      previousFocusRef.current = null;
+      return undefined;
+    }
+
+    previousFocusRef.current = document.activeElement;
+    return () => {
+      if (drawerRef.current?.isConnected) return;
+      const previousFocus = previousFocusRef.current;
+      if (previousFocus?.isConnected) previousFocus.focus();
+      previousFocusRef.current = null;
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!editOpen && !confirmAction) return;
+    const handleKey = (e) => {
+      if (e.key !== "Escape" || sensitiveStatus === "saving") return;
+      if (editOpen) setEditOpen(false);
+      else setConfirmAction(null);
+    };
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [confirmAction, editOpen, sensitiveStatus]);
+
+  // Foco inicial solo al abrir o cambiar de lead. Depender del objeto `lead` roba el foco
+  // en cada refresh/patch (polling, guardado de notas) y los atajos globales (e, w, j, k)
+  // se disparan mientras se escribe.
+  useEffect(() => {
+    if (lead?.lead_id) closeBtnRef.current?.focus();
+  }, [lead?.lead_id]);
 
   // Carga touch events cuando cambia el lead. Si el endpoint no existe aun (deploy pendiente),
   // fallback a array vacio en vez de romper el drawer.
@@ -345,6 +520,7 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
       role="presentation"
     >
       <aside
+        ref={drawerRef}
         className="lead-drawer"
         role="dialog"
         aria-modal="true"
@@ -429,7 +605,13 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
                 className={`lead-drawer-stage-pill lead-drawer-stage-pill--${lead.lifecycle_stage} lead-drawer-stage-pill--interactive`}
                 onClick={() => {
                   setShowStageEdit((v) => {
-                    if (!v) setTimeout(() => document.getElementById("stage-edit-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+                    if (!v) {
+                      if (stageScrollTimerRef.current) clearTimeout(stageScrollTimerRef.current);
+                      stageScrollTimerRef.current = setTimeout(() => {
+                        stageScrollTimerRef.current = null;
+                        if (isMountedRef.current) document.getElementById("stage-edit-anchor")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }, 50);
+                    }
                     return !v;
                   });
                 }}
@@ -474,7 +656,7 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
             <div className="lead-drawer-actions lead-drawer-actions--header">
               {lead.whatsapp && (
                 <a
-                  href={`https://wa.me/${cleanPhone(lead.whatsapp)}`}
+                  href={`https://wa.me/${cleanPhone(lead.whatsapp)}?text=${encodeURIComponent(`Hola ${lead.full_name?.split(" ")[0] ?? lead.full_name}, soy del equipo de Netzen. Recibimos tu solicitud en el sitio y me pongo en contacto para conversar sobre tu operacion`)}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="lead-drawer-action lead-drawer-action--whatsapp"
@@ -526,8 +708,9 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
               status={irvingStatus}
               error={irvingError}
               notes={irvingNotes}
-              onNotesChange={setIrvingNotes}
+              onNotesChange={handleNotesChange}
               onNotesSave={saveIrvingNotes}
+              onNotesSaveLog={saveIrvingNotesWithLog}
               notesStatus={notesStatus}
               currentStage={lead.lifecycle_stage || "nuevo"}
               onStageAdvance={changeStage}
@@ -624,7 +807,7 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
               {showTimeline ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               <span>Historial de actividad</span>
               {touchEvents.length > 0 && (
-                <span className="lead-drawer-collapsible-count">{touchEvents.length}</span>
+                <span className="lead-drawer-collapsible-count">{groupEventsByChannel(touchEvents).length}</span>
               )}
             </button>
             {showTimeline && (
@@ -857,6 +1040,27 @@ function toDomain(url) {
 
 function cleanPhone(phone) {
   return String(phone).replace(/[^\d+]/g, "");
+}
+
+function isEditableTarget(target) {
+  const tag = target?.tagName?.toLowerCase();
+  return tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable;
+}
+
+function getFocusableElements(container) {
+  const selector = [
+    "a[href]",
+    "button:not(:disabled)",
+    "input:not(:disabled)",
+    "select:not(:disabled)",
+    "textarea:not(:disabled)",
+    "[tabindex]:not([tabindex=\"-1\"])",
+  ].join(",");
+
+  return Array.from(container.querySelectorAll(selector)).filter((element) => {
+    const style = window.getComputedStyle(element);
+    return style.display !== "none" && style.visibility !== "hidden" && element.getClientRects().length > 0;
+  });
 }
 
 function formatDate(value) {
@@ -1306,6 +1510,14 @@ function ProposalModal({ lead, onClose, onSent }) {
   const [status, setStatus] = useState("idle"); // idle | saving | error
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    const handleKey = (e) => {
+      if (e.key === "Escape" && status !== "saving") onClose();
+    };
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [onClose, status]);
+
   const handleSend = async (e) => {
     e.preventDefault();
     if (!lead?.lead_id) return;
@@ -1384,7 +1596,7 @@ const IRVING_STAGE_PROMPTS = {
   },
 };
 
-function IrvingTracker({ lead, status, error, notes, onNotesChange, onNotesSave, notesStatus, currentStage, onStageAdvance, onSaveField }) {
+function IrvingTracker({ lead, status, error, notes, onNotesChange, onNotesSave, onNotesSaveLog, notesStatus, currentStage, onStageAdvance, onSaveField }) {
   const [pendingPrompt, setPendingPrompt] = useState(null);
 
   const handleStepChange = (step, newValue) => {
@@ -1454,9 +1666,24 @@ function IrvingTracker({ lead, status, error, notes, onNotesChange, onNotesSave,
           maxLength={2000}
           rows={3}
         />
-        {notesStatus === "saving" && <span className="irving-notes-status">Guardando…</span>}
-        {notesStatus === "saved"  && <span className="irving-notes-status irving-notes-status--ok">Guardado</span>}
-        {notesStatus === "error"  && <span className="irving-notes-status irving-notes-status--err">Error al guardar</span>}
+        <div className="irving-notes-footer">
+          {notesStatus === "saving" && <span className="irving-notes-status">Guardando…</span>}
+          {notesStatus === "saved"  && <span className="irving-notes-status irving-notes-status--ok">Guardado</span>}
+          {notesStatus === "error"  && <span className="irving-notes-status irving-notes-status--err">Error al guardar</span>}
+          {notesStatus === "idle"   && <span className="irving-notes-status irving-notes-status--hint">Se guarda en el historial</span>}
+          {onNotesSaveLog && (
+            <button
+              type="button"
+              className="irving-notes-save-btn"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={onNotesSaveLog}
+              disabled={notesStatus === "saving" || !notes?.trim()}
+            >
+              <Save size={13} />
+              Guardar nota
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -1609,6 +1836,9 @@ function describeTouchEvent(evt) {
   }
   if (channel === "manual" || channel === "dashboard") {
     return { icon: Edit3, tone: "manual", title: "Etapa actualizada manualmente" };
+  }
+  if (channel === "nota_interna") {
+    return { icon: Save, tone: "manual", title: "Nota interna guardada" };
   }
   return { icon: Activity, tone: "neutral", title: channel || "Evento" };
 }

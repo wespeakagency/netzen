@@ -17,7 +17,10 @@ export function useKeyboardShortcuts({
         tag === "select" ||
         e.target?.isContentEditable;
 
+      if (document.querySelector(".sensitive-modal")) return;
+
       if (e.key === "Escape") {
+        if (document.querySelector(".lead-drawer-scoring-popover")) return;
         if (showShortcuts) {
           e.preventDefault();
           e.stopImmediatePropagation?.();
@@ -31,6 +34,7 @@ export function useKeyboardShortcuts({
       }
 
       if (isEditableTarget) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.repeat) return;
 
       if (e.key === "?" || (e.key === "/" && e.shiftKey)) {
         e.preventDefault();

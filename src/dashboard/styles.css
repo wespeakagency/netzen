@@ -2763,8 +2763,45 @@ body {
   align-self: flex-end;
 }
 
-.irving-notes-status--ok  { color: #16a34a; }
-.irving-notes-status--err { color: #dc2626; }
+.irving-notes-status--ok   { color: #16a34a; }
+.irving-notes-status--err  { color: #dc2626; }
+.irving-notes-status--hint { color: var(--nz-text-muted); font-style: italic; }
+
+.irving-notes-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.irving-notes-save-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 12px;
+  border: 1.5px solid var(--nz-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nz-text);
+  font-size: 12px;
+  font-family: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.irving-notes-save-btn:hover:not(:disabled) {
+  border-color: var(--nz-red);
+  color: var(--nz-red);
+  background: rgba(220, 38, 38, 0.04);
+}
+
+.irving-notes-save-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
 
 .irving-extra-fields {
   display: flex;

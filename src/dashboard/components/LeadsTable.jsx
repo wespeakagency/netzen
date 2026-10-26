@@ -75,7 +75,7 @@ function toIsoCountry(value) {
   return COUNTRY_ISO[raw.toLowerCase()] || raw.slice(0, 2).toUpperCase();
 }
 
-export function LeadsTable({ leads, catalogs, hasActiveFilters, onClearFilters, onUpdateLead, onPatchLead, onEditLead, onArchiveLead, onRestoreLead }) {
+export function LeadsTable({ leads, catalogs, hasActiveFilters, onClearFilters, onUpdateLead, onPatchLead, onEditLead, onLogNote, onArchiveLead, onRestoreLead }) {
   const [sortBy, setSortBy] = useState("created_at");
   const [sortDir, setSortDir] = useState("desc");
   const [selectedLeadId, setSelectedLeadId] = useState(null);
@@ -307,6 +307,7 @@ export function LeadsTable({ leads, catalogs, hasActiveFilters, onClearFilters, 
         onUpdateLead={onUpdateLead}
         onPatchLead={onPatchLead}
         onEditLead={onEditLead}
+        onLogNote={onLogNote}
         onArchiveLead={onArchiveLead}
         onRestoreLead={onRestoreLead}
       />

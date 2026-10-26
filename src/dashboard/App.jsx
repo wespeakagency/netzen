@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { fetchLeads, fetchCatalogs, updateLead, editLead, archiveLead, restoreLead } from "./api.js";
+import { fetchLeads, fetchCatalogs, updateLead, editLead, logNote, archiveLead, restoreLead } from "./api.js";
 import { HAS_FORMS_BACKEND } from "../lib/env.js";
 import { Header } from "./components/Header.jsx";
 import { Counters } from "./components/Counters.jsx";
@@ -153,6 +153,12 @@ export function App() {
     showToast({ type: "success", message: "Datos del lead actualizados" });
   }, [showToast]);
 
+  const handleLogNote = useCallback(async ({ leadId, note }) => {
+    await logNote({ leadId, note });
+    setLeads((prev) => prev.map((lead) => lead.lead_id === leadId ? { ...lead, observaciones_seguimiento: note } : lead));
+    showToast({ type: "success", message: "Nota guardada en el historial" });
+  }, [showToast]);
+
   const handleArchiveLead = useCallback(async ({ leadId, reason, confirmation }) => {
     const result = await archiveLead({ leadId, reason, confirmation });
     setLeads((prev) => prev.map((lead) => lead.lead_id === leadId ? { ...lead, flags: result.flags } : lead));
@@ -260,6 +266,7 @@ export function App() {
               onUpdateLead={handleUpdateLead}
               onPatchLead={handlePatchLead}
               onEditLead={handleEditLead}
+              onLogNote={handleLogNote}
               onArchiveLead={handleArchiveLead}
               onRestoreLead={handleRestoreLead}
             />
