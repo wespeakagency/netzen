@@ -11,6 +11,9 @@ scripts
 *.local
 .env
 .env.*
-!.env.example
 *.md
+vite.config.js
+vite.dashboard.config.js
+package.json
+package-lock.json
 
