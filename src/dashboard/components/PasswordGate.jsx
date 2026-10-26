@@ -17,6 +17,14 @@ export function isAuthenticated() {
 }
 
 export function clearAuth() {
+  const token = getSessionToken();
+  if (SHEETS_ENDPOINT && token) {
+    void fetch(SHEETS_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ action: "logout", token })
+    }).catch(() => {});
+  }
   try {
     sessionStorage.removeItem(SESSION_KEY);
   } catch {
@@ -49,11 +57,21 @@ export function PasswordGate({ onSuccess }) {
       });
       const data = await res.json();
       if (data.ok && data.session_token) {
-        sessionStorage.setItem(SESSION_KEY, data.session_token);
+        try {
+          sessionStorage.setItem(SESSION_KEY, data.session_token);
+        } catch {
+          // ignorar
+        }
         onSuccess();
       } else {
         setAttempts((n) => n + 1);
-        setError("Contraseña incorrecta.");
+        if (data.error === "too_many_attempts") {
+          setError("Demasiados intentos fallidos. Espera 15 minutos.");
+        } else if (data.error === "server_misconfig" || data.error === "internal_error") {
+          setError("No se pudo iniciar sesión. Inténtalo de nuevo.");
+        } else {
+          setError("Contraseña incorrecta.");
+        }
         setValue("");
       }
     } catch {

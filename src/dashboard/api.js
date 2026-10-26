@@ -13,13 +13,18 @@ const TOUCH_EVENTS_CACHE_TTL_MS = 30_000;
 
 export const touchEventsCache = new Map();
 
-function authParam() {
-  const t = getSessionToken();
-  return t ? `&token=${encodeURIComponent(t)}` : "";
-}
-
 function authToken() {
   return getSessionToken();
+}
+
+async function postDashboardAction(action, params = {}) {
+  const res = await fetch(SHEETS_ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify({ action, token: authToken(), ...params })
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.json();
 }
 
 function handleUnauthorized(data) {
@@ -29,23 +34,35 @@ function handleUnauthorized(data) {
   }
 }
 
+function dashboardErrorMessage(error, fallback) {
+  if (error === "internal_error" || error === "server_misconfig") {
+    return "No se pudo completar la operación. Inténtalo de nuevo.";
+  }
+  if (error === "too_many_attempts") {
+    return "Demasiados intentos fallidos. Espera 15 minutos.";
+  }
+  return error || fallback;
+}
+
+function throwDashboardError(data, fallback) {
+  if (data?.ok === false) {
+    throw new Error(dashboardErrorMessage(data.error, fallback));
+  }
+}
+
 export async function fetchLeads() {
   if (!SHEETS_ENDPOINT) throw new Error("VITE_SHEETS_ENDPOINT no configurado");
-  const url = `${SHEETS_ENDPOINT}?action=leads${authParam()}`;
-  const res = await fetch(url, { method: "GET" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
+  const data = await postDashboardAction("leads");
   handleUnauthorized(data);
+  throwDashboardError(data, "No se pudieron cargar los leads");
   return data;
 }
 
 export async function fetchMetrics() {
   if (!SHEETS_ENDPOINT) throw new Error("VITE_SHEETS_ENDPOINT no configurado");
-  const url = `${SHEETS_ENDPOINT}?action=metrics${authParam()}`;
-  const res = await fetch(url, { method: "GET" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
+  const data = await postDashboardAction("metrics");
   handleUnauthorized(data);
+  throwDashboardError(data, "No se pudieron cargar las métricas");
   return data;
 }
 
@@ -64,11 +81,9 @@ export async function fetchTouchEvents(leadId, { force = false } = {}) {
   if (!force && cached && Date.now() - cached.fetchedAt < TOUCH_EVENTS_CACHE_TTL_MS) {
     return { events: cached.events };
   }
-  const url = `${SHEETS_ENDPOINT}?action=touchEvents&lead_id=${encodeURIComponent(leadId)}${authParam()}`;
-  const res = await fetch(url, { method: "GET" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
+  const data = await postDashboardAction("touchEvents", { lead_id: leadId });
   handleUnauthorized(data);
+  throwDashboardError(data, "No se pudo cargar el historial");
   touchEventsCache.set(leadId, {
     events: Array.isArray(data?.events) ? data.events : [],
     fetchedAt: Date.now()
@@ -87,11 +102,9 @@ export async function logContactFromDashboard(leadId, channel) {
   if (!leadId) throw new Error("leadId requerido");
   if (!LOG_CONTACT_CHANNELS.has(channel)) throw new Error(`channel no soportado: ${channel}`);
 
-  const url = `${SHEETS_ENDPOINT}?action=logContact&lead_id=${encodeURIComponent(leadId)}&channel=${encodeURIComponent(channel)}${authParam()}`;
-  const res = await fetch(url, { method: "GET" });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const data = await res.json();
-  if (!data.ok) throw new Error(data.error || "No se pudo registrar el contacto");
+  const data = await postDashboardAction("logContact", { lead_id: leadId, channel });
+  handleUnauthorized(data);
+  throwDashboardError(data, "No se pudo registrar el contacto");
   touchEventsCache.delete(leadId);
   return data;
 }
@@ -115,7 +128,7 @@ export async function updateLead({ leadId, field, value }) {
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
-  if (!data.ok) throw new Error(data.error || "Error desconocido al actualizar");
+  throwDashboardError(data, "Error desconocido al actualizar");
   return data;
 }
 
@@ -128,7 +141,7 @@ async function mutateLead(action, payload) {
   });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const data = await res.json();
-  if (!data.ok) throw new Error(data.error || "No se pudo completar la operación");
+  throwDashboardError(data, "No se pudo completar la operación");
   return data;
 }
 
@@ -147,6 +160,11 @@ export function archiveLead({ leadId, reason, confirmation }) {
 
 export function restoreLead({ leadId, reason = "Restaurado desde dashboard", confirmation }) {
   return mutateLead("restoreLead", { lead_id: leadId, reason, confirmation });
+}
+
+export function logNote({ leadId, note }) {
+  if (!leadId) throw new Error("leadId requerido");
+  return mutateLead("logNote", { lead_id: leadId, note: String(note || "").trim() });
 }
 
 export function sendProposal({ leadId, offering, customPrice, notes = "" }) {
