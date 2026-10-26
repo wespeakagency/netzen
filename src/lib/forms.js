@@ -102,7 +102,11 @@ export async function submitLead({ formType, fields, honeypot = "", renderedAt }
     const text = await response.text();
     const data = text ? JSON.parse(text) : {};
     if (data && data.ok === false) {
-      throw new FormSubmitError(data.error || "El servidor rechazó los datos.");
+      const message =
+        data.error === "internal_error" || data.error === "server_misconfig"
+          ? "No pudimos completar el envío. Inténtalo de nuevo."
+          : data.error || "El servidor rechazó los datos.";
+      throw new FormSubmitError(message);
     }
   } catch (err) {
     if (err instanceof FormSubmitError) throw err;
