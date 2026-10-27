@@ -147,10 +147,10 @@ export function App() {
     }
   }, [showToast]);
 
-  const handleEditLead = useCallback(async ({ leadId, changes, reason }) => {
+  const handleEditLead = useCallback(async ({ leadId, changes, reason, toastMessage }) => {
     await editLead({ leadId, changes, reason });
     setLeads((prev) => prev.map((lead) => lead.lead_id === leadId ? { ...lead, ...changes } : lead));
-    showToast({ type: "success", message: "Datos del lead actualizados" });
+    showToast({ type: "success", message: toastMessage || "Datos del lead actualizados" });
   }, [showToast]);
 
   const handleLogNote = useCallback(async ({ leadId, note }) => {

@@ -73,6 +73,8 @@ const EDIT_FIELD_SPANS = {
   observaciones_seguimiento: "wide",
 };
 
+const NOTES_DRAFT_TOAST = "Borrador guardado. Presiona Guardar en historial para registrarlo";
+
 const isArchived = (lead) => /\[\[CRM_ARCHIVE:v1\|/.test(String(lead?.flags || ""));
 
 export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatchLead, onEditLead, onLogNote, onArchiveLead, onRestoreLead }) {
@@ -90,7 +92,7 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
   const [irvingStatus, setIrvingStatus] = useState("idle");
   const [irvingError, setIrvingError] = useState("");
   const [irvingNotes, setIrvingNotes] = useState("");
-  const [notesStatus, setNotesStatus] = useState("idle"); // idle | saving | saved | error
+  const [notesStatus, setNotesStatus] = useState("idle"); // idle | saving | draft | logged | error
   const [touchEvents, setTouchEvents] = useState([]);
   const [touchStatus, setTouchStatus] = useState("idle"); // idle | loading | ok | error
   const [scoringPopoverOpen, setScoringPopoverOpen] = useState(false);
@@ -133,11 +135,12 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
     const leadId = notesLeadIdRef.current;
     const trimmed = notesTextRef.current.trim();
     const savedValue = notesSavedValueRef.current.trim();
-    if (!leadId || !onEditLeadRef.current || !trimmed || trimmed === savedValue) return;
+    if (!leadId || !onEditLeadRef.current || notesInFlightRef.current || !trimmed || trimmed === savedValue) return;
     Promise.resolve(onEditLeadRef.current({
       leadId,
       changes: { observaciones_seguimiento: trimmed },
       reason: "Observaciones de seguimiento actualizadas",
+      toastMessage: NOTES_DRAFT_TOAST,
     })).catch(() => {});
   };
 
@@ -236,9 +239,9 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
     notesInFlightRef.current = true;
     setNotesStatus("saving");
     try {
-      await onEditLead({ leadId: lead.lead_id, changes: { observaciones_seguimiento: trimmed }, reason: "Observaciones de seguimiento actualizadas" });
+      await onEditLead({ leadId: lead.lead_id, changes: { observaciones_seguimiento: trimmed }, reason: "Observaciones de seguimiento actualizadas", toastMessage: NOTES_DRAFT_TOAST });
       notesSavedValueRef.current = trimmed;
-      setNotesStatus("saved");
+      setNotesStatus("draft");
       scheduleNotesStatusReset();
       refreshTouchEvents(lead.lead_id);
     } catch {
@@ -260,7 +263,7 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
       // App.handleLogNote escribe la nota, parchea el lead en memoria y muestra el toast.
       await onLogNote({ leadId, note: trimmed });
       notesSavedValueRef.current = trimmed;
-      setNotesStatus("saved");
+      setNotesStatus("logged");
       scheduleNotesStatusReset();
       refreshTouchEvents(leadId);
     } catch {
@@ -1668,9 +1671,10 @@ function IrvingTracker({ lead, status, error, notes, onNotesChange, onNotesSave,
         />
         <div className="irving-notes-footer">
           {notesStatus === "saving" && <span className="irving-notes-status">Guardando…</span>}
-          {notesStatus === "saved"  && <span className="irving-notes-status irving-notes-status--ok">Guardado</span>}
+          {notesStatus === "draft"  && <span className="irving-notes-status irving-notes-status--draft">Borrador guardado, sin registrar</span>}
+          {notesStatus === "logged" && <span className="irving-notes-status irving-notes-status--ok">Registrada en el historial</span>}
           {notesStatus === "error"  && <span className="irving-notes-status irving-notes-status--err">Error al guardar</span>}
-          {notesStatus === "idle"   && <span className="irving-notes-status irving-notes-status--hint">Se guarda en el historial</span>}
+          {notesStatus === "idle"   && <span className="irving-notes-status irving-notes-status--hint">Presiona Guardar en historial para registrarla</span>}
           {onNotesSaveLog && (
             <button
               type="button"
@@ -1680,7 +1684,7 @@ function IrvingTracker({ lead, status, error, notes, onNotesChange, onNotesSave,
               disabled={notesStatus === "saving" || !notes?.trim()}
             >
               <Save size={13} />
-              Guardar nota
+              Guardar en historial
             </button>
           )}
         </div>

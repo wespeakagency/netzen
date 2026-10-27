@@ -2765,6 +2765,7 @@ body {
 
 .irving-notes-status--ok   { color: #16a34a; }
 .irving-notes-status--err  { color: #dc2626; }
+.irving-notes-status--draft { color: #d97706; }
 .irving-notes-status--hint { color: var(--nz-text-muted); font-style: italic; }
 
 .irving-notes-footer {
