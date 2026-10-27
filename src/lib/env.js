@@ -19,9 +19,9 @@ export const HAS_FORMS_BACKEND = SHEETS_ENDPOINT.length > 0;
 
 if (import.meta.env?.DEV) {
   if (!HAS_FORMS_BACKEND) {
-    console.warn("[netzen] VITE_SHEETS_ENDPOINT no configurado — los formularios no envían datos.");
+    console.warn("[netzen] VITE_SHEETS_ENDPOINT no configurado: los formularios no envían datos.");
   }
   if (!HAS_WHATSAPP) {
-    console.warn("[netzen] VITE_WHATSAPP_URL no configurado — los botones de WhatsApp quedan ocultos.");
+    console.warn("[netzen] VITE_WHATSAPP_URL no configurado: los botones de WhatsApp quedan ocultos.");
   }
 }

@@ -17,3 +17,6 @@ vite.dashboard.config.js
 package.json
 package-lock.json
 
+
+# Handoff temporal Claude <-> Codex
+.claude/handoff/

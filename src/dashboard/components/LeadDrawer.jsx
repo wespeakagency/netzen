@@ -107,10 +107,11 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
   const phoneCopiedTimerRef = useRef(null);
   const stageScrollTimerRef = useRef(null);
   const notesStatusTimerRef = useRef(null);
-  const notesInFlightRef = useRef(false);
+  const notesInFlightRef = useRef(new Set());
   const notesLeadIdRef = useRef(lead?.lead_id);
   const notesTextRef = useRef(lead?.observaciones_seguimiento || "");
   const notesSavedValueRef = useRef(lead?.observaciones_seguimiento || "");
+  const notesLoggedValueRef = useRef(lead?.observaciones_seguimiento || "");
   const onEditLeadRef = useRef(onEditLead);
   const isMountedRef = useRef(false);
   onEditLeadRef.current = onEditLead;
@@ -135,7 +136,7 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
     const leadId = notesLeadIdRef.current;
     const trimmed = notesTextRef.current.trim();
     const savedValue = notesSavedValueRef.current.trim();
-    if (!leadId || !onEditLeadRef.current || notesInFlightRef.current || !trimmed || trimmed === savedValue) return;
+    if (!leadId || !onEditLeadRef.current || notesInFlightRef.current.has(leadId) || !trimmed || trimmed === savedValue) return;
     Promise.resolve(onEditLeadRef.current({
       leadId,
       changes: { observaciones_seguimiento: trimmed },
@@ -232,44 +233,50 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
       .catch(() => {});
 
   const saveIrvingNotes = async () => {
-    if (!lead || !onEditLead || notesInFlightRef.current || notesStatus === "saving") return;
+    if (!lead || !onEditLead || notesInFlightRef.current.has(lead.lead_id) || notesStatus === "saving") return;
+    const leadId = lead.lead_id;
     const trimmed = notesTextRef.current.trim();
     if (trimmed === (lead.observaciones_seguimiento || "").trim() || trimmed === notesSavedValueRef.current.trim()) return;
     clearNotesStatusTimer();
-    notesInFlightRef.current = true;
+    notesInFlightRef.current.add(leadId);
     setNotesStatus("saving");
     try {
-      await onEditLead({ leadId: lead.lead_id, changes: { observaciones_seguimiento: trimmed }, reason: "Observaciones de seguimiento actualizadas", toastMessage: NOTES_DRAFT_TOAST });
+      await onEditLead({ leadId, changes: { observaciones_seguimiento: trimmed }, reason: "Observaciones de seguimiento actualizadas", toastMessage: NOTES_DRAFT_TOAST });
+      if (notesLeadIdRef.current !== leadId || !isMountedRef.current) return;
       notesSavedValueRef.current = trimmed;
       setNotesStatus("draft");
       scheduleNotesStatusReset();
-      refreshTouchEvents(lead.lead_id);
+      refreshTouchEvents(leadId);
     } catch {
+      if (notesLeadIdRef.current !== leadId || !isMountedRef.current) return;
       setNotesStatus("error");
     } finally {
-      notesInFlightRef.current = false;
+      notesInFlightRef.current.delete(leadId);
     }
   };
 
   const saveIrvingNotesWithLog = async () => {
-    if (!lead || !onLogNote || notesInFlightRef.current || notesStatus === "saving") return;
+    if (!lead || !onLogNote || notesInFlightRef.current.has(lead.lead_id) || notesStatus === "saving") return;
     const leadId = lead.lead_id;
     const trimmed = notesTextRef.current.trim();
-    if (!trimmed) return;
+    if (!trimmed || trimmed === notesLoggedValueRef.current.trim()) return;
     clearNotesStatusTimer();
-    notesInFlightRef.current = true;
+    notesInFlightRef.current.add(leadId);
     setNotesStatus("saving");
     try {
       // App.handleLogNote escribe la nota, parchea el lead en memoria y muestra el toast.
       await onLogNote({ leadId, note: trimmed });
+      if (notesLeadIdRef.current !== leadId || !isMountedRef.current) return;
       notesSavedValueRef.current = trimmed;
+      notesLoggedValueRef.current = trimmed;
       setNotesStatus("logged");
       scheduleNotesStatusReset();
       refreshTouchEvents(leadId);
     } catch {
+      if (notesLeadIdRef.current !== leadId || !isMountedRef.current) return;
       setNotesStatus("error");
     } finally {
-      notesInFlightRef.current = false;
+      notesInFlightRef.current.delete(leadId);
     }
   };
 
@@ -292,14 +299,18 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
 
   const changeStage = async (newStage) => {
     if (!lead || !onUpdateLead || newStage === lead.lifecycle_stage) return;
+    const leadId = lead.lead_id;
     setStageStatus("saving");
     setStageError("");
     try {
-      await onUpdateLead({ leadId: lead.lead_id, field: "lifecycle_stage", value: newStage });
+      await onUpdateLead({ leadId, field: "lifecycle_stage", value: newStage });
       setStageStatus("idle");
-      if (lead.lead_id) {
-        fetchTouchEvents(lead.lead_id, { force: true })
-          .then((data) => setTouchEvents(Array.isArray(data?.events) ? data.events : []))
+      if (leadId) {
+        fetchTouchEvents(leadId, { force: true })
+          .then((data) => {
+            if (!isMountedRef.current || notesLeadIdRef.current !== leadId) return;
+            setTouchEvents(Array.isArray(data?.events) ? data.events : []);
+          })
           .catch(() => {});
       }
     } catch (err) {
@@ -327,6 +338,7 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
         return fetchTouchEvents(leadId, { force: true });
       })
       .then((data) => {
+        if (!isMountedRef.current || notesLeadIdRef.current !== leadId) return;
         if (data && Array.isArray(data.events)) setTouchEvents(data.events);
       })
       .catch(() => {
@@ -393,9 +405,15 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
     notesLeadIdRef.current = lead?.lead_id;
     const savedValue = lead?.observaciones_seguimiento || "";
     notesSavedValueRef.current = savedValue;
+    notesLoggedValueRef.current = savedValue;
     notesTextRef.current = savedValue;
     setIrvingNotes(lead?.observaciones_seguimiento || "");
     setNotesStatus("idle");
+    setIrvingStatus("idle");
+    setIrvingError("");
+    setStageStatus("idle");
+    setStageError("");
+    setShowStageEdit(false);
     return () => {
       clearNotesStatusTimer();
       flushDirtyIrvingNotes();
@@ -707,6 +725,7 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
           {/* ── Seguimiento — protagonista ── */}
           {!isArchived(lead) && onEditLead && (
             <IrvingTracker
+              key={lead.lead_id}
               lead={lead}
               status={irvingStatus}
               error={irvingError}
@@ -715,6 +734,7 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
               onNotesSave={saveIrvingNotes}
               onNotesSaveLog={saveIrvingNotesWithLog}
               notesStatus={notesStatus}
+              loggedValue={notesLoggedValueRef.current}
               currentStage={lead.lifecycle_stage || "nuevo"}
               onStageAdvance={changeStage}
               onSaveField={saveIrvingField}
@@ -869,7 +889,7 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
           </div>
 
           <footer className="lead-drawer-footer">
-            <span className="lead-drawer-footer-id">Lead <strong>#{lead.lead_id || "—"}</strong></span>
+            <span className="lead-drawer-footer-id">Lead <strong>{lead.lead_id ? `#${lead.lead_id}` : "Sin ID"}</strong></span>
             <span className="lead-drawer-footer-dot" aria-hidden="true" />
             <span>Actualizado {formatDate(lead.last_touch_at || lead.updated_at || lead.created_at)}</span>
             {lead.sheet_url && (
@@ -1208,7 +1228,7 @@ function TouchTimeline({ events, status }) {
   if (status === "error") {
     return (
       <p className="lead-drawer-timeline-empty">
-        No se pudo cargar el historial (verificá que el backend esté actualizado).
+        No se pudo cargar el historial. Inténtalo de nuevo.
       </p>
     );
   }
@@ -1599,7 +1619,7 @@ const IRVING_STAGE_PROMPTS = {
   },
 };
 
-function IrvingTracker({ lead, status, error, notes, onNotesChange, onNotesSave, onNotesSaveLog, notesStatus, currentStage, onStageAdvance, onSaveField }) {
+function IrvingTracker({ lead, status, error, notes, onNotesChange, onNotesSave, onNotesSaveLog, notesStatus, loggedValue, currentStage, onStageAdvance, onSaveField }) {
   const [pendingPrompt, setPendingPrompt] = useState(null);
 
   const handleStepChange = (step, newValue) => {
@@ -1674,14 +1694,14 @@ function IrvingTracker({ lead, status, error, notes, onNotesChange, onNotesSave,
           {notesStatus === "draft"  && <span className="irving-notes-status irving-notes-status--draft">Borrador guardado, sin registrar</span>}
           {notesStatus === "logged" && <span className="irving-notes-status irving-notes-status--ok">Registrada en el historial</span>}
           {notesStatus === "error"  && <span className="irving-notes-status irving-notes-status--err">Error al guardar</span>}
-          {notesStatus === "idle"   && <span className="irving-notes-status irving-notes-status--hint">Presiona Guardar en historial para registrarla</span>}
+          {notesStatus === "idle"   && <span className="irving-notes-status irving-notes-status--hint">{notes?.trim() && notes.trim() === loggedValue?.trim() ? "Ya registrada" : "Presiona Guardar en historial para registrarla"}</span>}
           {onNotesSaveLog && (
             <button
               type="button"
               className="irving-notes-save-btn"
               onMouseDown={(e) => e.preventDefault()}
               onClick={onNotesSaveLog}
-              disabled={notesStatus === "saving" || !notes?.trim()}
+              disabled={notesStatus === "saving" || !notes?.trim() || notes.trim() === loggedValue?.trim()}
             >
               <Save size={13} />
               Guardar en historial

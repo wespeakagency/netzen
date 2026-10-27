@@ -188,7 +188,7 @@ export function LeadsTable({ leads, catalogs, hasActiveFilters, onClearFilters, 
                 <SearchX size={28} />
               </span>
               <h3>Ningún lead coincide con los filtros</h3>
-              <p>Probá quitar algún filtro o ampliar el rango de fechas.</p>
+              <p>Prueba quitar algún filtro o ampliar el rango de fechas.</p>
               {onClearFilters && (
                 <button className="btn btn-primary" onClick={onClearFilters}>
                   Limpiar filtros
@@ -201,7 +201,7 @@ export function LeadsTable({ leads, catalogs, hasActiveFilters, onClearFilters, 
                 <Inbox size={28} />
               </span>
               <h3>Aún no hay leads</h3>
-              <p>Cuando alguien complete el formulario del sitio, aparecerá acá con su clasificación y contexto.</p>
+              <p>Cuando alguien complete el formulario del sitio, aparecerá aquí con su clasificación y contexto.</p>
               <p className="empty-state-cta">
                 Puedes verificar que el formulario esté enviando a Google Sheets desde la sección de configuración.
               </p>
