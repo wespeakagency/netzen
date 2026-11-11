@@ -1,7 +1,7 @@
 // NETZEN · capa global del sitio: header, footer, CTA band, flotantes, breadcrumbs, navegador de prototipo
 import React, { useEffect, useState } from "react";
 import { Link, NavLink, useLocation } from "react-router-dom";
-import { NAV, ROUTES, WHATSAPP_URL, HAS_WHATSAPP } from "../lib/nav.js";
+import { NAV, ROUTES, getWhatsappUrl, HAS_WHATSAPP } from "../lib/nav.js";
 import { isRouteEnabled } from "../lib/featureFlags.js";
 import { Icon, Button, Container } from "./ui.jsx";
 import { trackEvent } from "../lib/analytics.js";
@@ -262,7 +262,8 @@ const FOOTER_COLS = [
     title: "Contacto",
     links: [
       { label: LABELS.diagnostico, to: CTA_PATHS.contacto },
-      ...(HAS_WHATSAPP ? [{ label: "WhatsApp", href: WHATSAPP_URL }] : []),
+      // El href se resuelve en render con la ruta actual (ver SiteFooter).
+      ...(HAS_WHATSAPP ? [{ label: "WhatsApp", whatsapp: true }] : []),
       { label: "Acceso clientes", href: "#" }
     ]
   }
@@ -271,6 +272,7 @@ const FOOTER_COLS = [
 const SUPPORT_URL = "https://netzen.guru/LoginSalesForce.php";
 
 export function SiteFooter() {
+  const { pathname } = useLocation();
   return (
     <footer className="footer nz-grain">
       <img src={isotipo} alt="" aria-hidden style={{ position: "absolute", left: -140, bottom: -180, width: 440, opacity: 0.07, pointerEvents: "none" }} />
@@ -286,11 +288,11 @@ export function SiteFooter() {
             <div key={col.title}>
               <div className="footer__title">{col.title}</div>
               <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                {col.links.map((l) =>
-                  l.to
-                    ? <Link to={l.to} key={l.label}>{l.label}</Link>
-                    : <a href={l.href} key={l.label} target={l.href?.startsWith("http") ? "_blank" : undefined} rel="noopener noreferrer" onClick={l.href === "#" ? (e) => e.preventDefault() : undefined}>{l.label}</a>
-                )}
+                {col.links.map((l) => {
+                  if (l.to) return <Link to={l.to} key={l.label}>{l.label}</Link>;
+                  const href = l.whatsapp ? getWhatsappUrl(pathname) : l.href;
+                  return <a href={href} key={l.label} target={href?.startsWith("http") ? "_blank" : undefined} rel="noopener noreferrer" onClick={href === "#" ? (e) => e.preventDefault() : undefined}>{l.label}</a>;
+                })}
                 {col.title === "Contacto" && (
                   <Button
                     href={SUPPORT_URL}
@@ -330,11 +332,12 @@ export function SiteFooter() {
 
 /* ---------- acciones flotantes ---------- */
 export function FloatingActions() {
+  const { pathname } = useLocation();
   return (
     <div className="floats">
       {HAS_WHATSAPP && (
         <a
-          href={WHATSAPP_URL}
+          href={getWhatsappUrl(pathname)}
           target="_blank"
           rel="noopener noreferrer"
           className="float-wa"

@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { Icon, Button, Section, SectionHeading, Reveal, Steps, Badge, CheckLine, ConsentLine } from "../../components/ui.jsx";
 import { Breadcrumbs, CTABand } from "../../components/chrome.jsx";
 import { Container } from "../../components/ui.jsx";
-import { WHATSAPP_URL, HAS_WHATSAPP } from "../../lib/nav.js";
+import { getWhatsappUrl, HAS_WHATSAPP } from "../../lib/nav.js";
 import { trackEvent } from "../../lib/analytics.js";
 import { submitLead, FormSubmitError } from "../../lib/forms.js";
 import { validateFields, hasErrors } from "../../lib/formValidation.js";
@@ -422,7 +422,7 @@ export default function Contacto({ demo = false }) {
           {HAS_WHATSAPP && (
             <Reveal delay={90}>
               <a
-                href={WHATSAPP_URL}
+                href={getWhatsappUrl("/contacto")}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="card card--hover"

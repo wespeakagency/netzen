@@ -12,6 +12,7 @@ export const SHEETS_ENDPOINT = raw("VITE_SHEETS_ENDPOINT");
 
 // URL de WhatsApp comercial. Formato completo: https://wa.me/525512345678
 // Si no se define, los botones de WhatsApp se ocultan en lugar de apuntar a un placeholder.
+// Para links con mensaje precargado usar getWhatsappUrl() de whatsapp.js, no esta URL directa.
 export const WHATSAPP_URL = raw("VITE_WHATSAPP_URL");
 
 export const HAS_WHATSAPP = WHATSAPP_URL.length > 0;

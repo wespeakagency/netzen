@@ -104,4 +104,5 @@ export const ROUTES = [
 ];
 
 // Reexport para compatibilidad con imports existentes. La fuente real está en env.js.
-export { WHATSAPP_URL, HAS_WHATSAPP } from "./env.js";
+export { HAS_WHATSAPP } from "./env.js";
+export { getWhatsappUrl } from "./whatsapp.js";
