@@ -112,6 +112,7 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
   const notesTextRef = useRef(lead?.observaciones_seguimiento || "");
   const notesSavedValueRef = useRef(lead?.observaciones_seguimiento || "");
   const notesLoggedValueRef = useRef(lead?.observaciones_seguimiento || "");
+  const editBaseRef = useRef({});
   const onEditLeadRef = useRef(onEditLead);
   const isMountedRef = useRef(false);
   onEditLeadRef.current = onEditLead;
@@ -362,7 +363,9 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
   };
 
   const openEdit = () => {
-    setEditValues(Object.fromEntries(EDIT_FIELDS.map(([key]) => [key, String(lead?.[key] || "")] )));
+    const nextEditValues = Object.fromEntries(EDIT_FIELDS.map(([key]) => [key, String(lead?.[key] || "")]));
+    editBaseRef.current = nextEditValues;
+    setEditValues(nextEditValues);
     setSensitiveError("");
     setEditOpen(true);
   };
@@ -371,7 +374,7 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
     e.preventDefault();
     const changes = Object.fromEntries(
       EDIT_FIELDS.map(([key]) => [key, String(editValues[key] || "").trim()])
-        .filter(([key, value]) => value !== String(lead?.[key] || "").trim())
+        .filter(([key, value]) => value !== String(editBaseRef.current[key] || "").trim())
     );
     if (!Object.keys(changes).length) { setEditOpen(false); return; }
     setSensitiveStatus("saving");
