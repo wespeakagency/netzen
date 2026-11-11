@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchLeads, fetchCatalogs, updateLead, editLead, logNote, archiveLead, restoreLead } from "./api.js";
 import { HAS_FORMS_BACKEND } from "../lib/env.js";
 import { Header } from "./components/Header.jsx";
@@ -52,22 +52,31 @@ export function App() {
   const [refreshing, setRefreshing] = useState(false);
   const [filters, setFilters] = useState(INITIAL_FILTERS);
   const { toasts, showToast, dismissToast } = useToast();
+  const loadSeqRef = useRef(0);
+
+  const invalidatePendingLoads = useCallback(() => {
+    loadSeqRef.current += 1;
+  }, []);
 
   const load = useCallback(async ({ silent = false } = {}) => {
+    const seq = ++loadSeqRef.current;
     if (!silent) setRefreshing(true);
     try {
       const [data, catalogData] = await Promise.all([
         fetchLeads(),
         fetchCatalogs().catch(() => ({ catalogs: {} })),
       ]);
+      if (seq !== loadSeqRef.current) return;
       setLeads(data.leads || []);
       setCatalogs(catalogData.catalogs || {});
       setLastUpdated(new Date());
       setStatus("ok");
       setError(null);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setError(String(err));
-      if (!silent) setStatus("error");
+      if (silent) setStatus((s) => (s === "loading" ? "error" : s));
+      else setStatus("error");
     } finally {
       if (!silent) setRefreshing(false);
     }
@@ -117,6 +126,7 @@ export function App() {
   }, []);
 
   const handleUpdateLead = useCallback(async ({ leadId, field, value }) => {
+    invalidatePendingLoads();
     let previousValue;
     setLeads((prev) => prev.map((l) => {
       if (l.lead_id !== leadId) return l;
@@ -125,6 +135,7 @@ export function App() {
     }));
     try {
       await updateLead({ leadId, field, value });
+      invalidatePendingLoads();
       if (field === "lifecycle_stage") {
         showToast({
           type: "success",
@@ -132,6 +143,7 @@ export function App() {
         });
       }
     } catch (err) {
+      invalidatePendingLoads();
       setLeads((prev) => prev.map((l) => (l.lead_id === leadId ? { ...l, [field]: previousValue } : l)));
       if (field === "lifecycle_stage") {
         showToast({
@@ -145,33 +157,42 @@ export function App() {
       }
       throw err;
     }
-  }, [showToast]);
+  }, [invalidatePendingLoads, showToast]);
 
   const handleEditLead = useCallback(async ({ leadId, changes, reason, toastMessage }) => {
+    invalidatePendingLoads();
     await editLead({ leadId, changes, reason });
+    invalidatePendingLoads();
     setLeads((prev) => prev.map((lead) => lead.lead_id === leadId ? { ...lead, ...changes } : lead));
     showToast({ type: "success", message: toastMessage || "Datos del lead actualizados" });
-  }, [showToast]);
+  }, [invalidatePendingLoads, showToast]);
 
   const handleLogNote = useCallback(async ({ leadId, note }) => {
+    invalidatePendingLoads();
     await logNote({ leadId, note });
+    invalidatePendingLoads();
     setLeads((prev) => prev.map((lead) => lead.lead_id === leadId ? { ...lead, observaciones_seguimiento: note } : lead));
     showToast({ type: "success", message: "Nota guardada en el historial" });
-  }, [showToast]);
+  }, [invalidatePendingLoads, showToast]);
 
   const handleArchiveLead = useCallback(async ({ leadId, reason, confirmation }) => {
+    invalidatePendingLoads();
     const result = await archiveLead({ leadId, reason, confirmation });
+    invalidatePendingLoads();
     setLeads((prev) => prev.map((lead) => lead.lead_id === leadId ? { ...lead, flags: result.flags } : lead));
     showToast({ type: "success", message: "Lead archivado sin eliminar sus datos" });
-  }, [showToast]);
+  }, [invalidatePendingLoads, showToast]);
 
   const handleRestoreLead = useCallback(async ({ leadId, reason, confirmation }) => {
+    invalidatePendingLoads();
     const result = await restoreLead({ leadId, reason, confirmation });
+    invalidatePendingLoads();
     setLeads((prev) => prev.map((lead) => lead.lead_id === leadId ? { ...lead, flags: result.flags } : lead));
     showToast({ type: "success", message: "Lead restaurado" });
-  }, [showToast]);
+  }, [invalidatePendingLoads, showToast]);
 
   const handleLogout = () => {
+    invalidatePendingLoads();
     clearAuth();
     setAuthed(false);
     setLeads([]);
