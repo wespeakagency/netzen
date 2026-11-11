@@ -423,6 +423,20 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
     };
   }, [lead?.lead_id]);
 
+  useEffect(() => {
+    const remote = lead?.observaciones_seguimiento || "";
+    if (!lead || notesLeadIdRef.current !== lead.lead_id || notesInFlightRef.current.has(lead.lead_id)) return;
+    if (remote.trim() === notesSavedValueRef.current.trim()) return;
+    const dirty = notesTextRef.current.trim() !== notesSavedValueRef.current.trim();
+    if (!dirty) {
+      notesSavedValueRef.current = remote;
+      notesTextRef.current = remote;
+      setIrvingNotes(remote);
+    } else if (remote.trim() === notesTextRef.current.trim()) {
+      notesSavedValueRef.current = remote;
+    }
+  }, [lead?.lead_id, lead?.observaciones_seguimiento]);
+
   const handleNotesChange = (value) => {
     notesTextRef.current = value;
     setIrvingNotes(value);
