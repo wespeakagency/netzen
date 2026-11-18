@@ -422,7 +422,7 @@ export default function Contacto({ demo = false }) {
           {HAS_WHATSAPP && (
             <Reveal delay={90}>
               <a
-                href={getWhatsappUrl("/contacto")}
+                href={getWhatsappUrl()}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="card card--hover"

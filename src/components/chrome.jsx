@@ -272,7 +272,6 @@ const FOOTER_COLS = [
 const SUPPORT_URL = "https://netzen.guru/LoginSalesForce.php";
 
 export function SiteFooter() {
-  const { pathname } = useLocation();
   return (
     <footer className="footer nz-grain">
       <img src={isotipo} alt="" aria-hidden style={{ position: "absolute", left: -140, bottom: -180, width: 440, opacity: 0.07, pointerEvents: "none" }} />
@@ -290,7 +289,7 @@ export function SiteFooter() {
               <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
                 {col.links.map((l) => {
                   if (l.to) return <Link to={l.to} key={l.label}>{l.label}</Link>;
-                  const href = l.whatsapp ? getWhatsappUrl(pathname) : l.href;
+                  const href = l.whatsapp ? getWhatsappUrl() : l.href;
                   return <a href={href} key={l.label} target={href?.startsWith("http") ? "_blank" : undefined} rel="noopener noreferrer" onClick={href === "#" ? (e) => e.preventDefault() : undefined}>{l.label}</a>;
                 })}
                 {col.title === "Contacto" && (
@@ -332,12 +331,11 @@ export function SiteFooter() {
 
 /* ---------- acciones flotantes ---------- */
 export function FloatingActions() {
-  const { pathname } = useLocation();
   return (
     <div className="floats">
       {HAS_WHATSAPP && (
         <a
-          href={getWhatsappUrl(pathname)}
+          href={getWhatsappUrl()}
           target="_blank"
           rel="noopener noreferrer"
           className="float-wa"
