@@ -15,6 +15,10 @@ export const SHEETS_ENDPOINT = raw("VITE_SHEETS_ENDPOINT");
 // Para links con mensaje precargado usar getWhatsappUrl() de whatsapp.js, no esta URL directa.
 export const WHATSAPP_URL = raw("VITE_WHATSAPP_URL");
 
+// URL de la landing independiente del camino B (Empresa establecida). Ej: /soluciones/empresa-establecida/
+// Si se define, la ruta #/soluciones/empresa-establecida redirige ahí; si no, se muestra el recorrido del sitio.
+export const CAMINO_B_LANDING_URL = raw("VITE_CAMINO_B_LANDING_URL");
+
 export const HAS_WHATSAPP = WHATSAPP_URL.length > 0;
 export const HAS_FORMS_BACKEND = SHEETS_ENDPOINT.length > 0;
 

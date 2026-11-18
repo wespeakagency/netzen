@@ -3,9 +3,15 @@ import { Routes, Route, useLocation, Navigate } from "react-router-dom";
 import { SiteHeader, SiteFooter, FloatingActions, ScrollToTop } from "./components/chrome.jsx";
 import { useRevealObserver } from "./components/ui.jsx";
 import ConsentBanner from "./components/ConsentBanner.jsx";
+import ExternalRedirect from "./components/ExternalRedirect.jsx";
 import { trackPageView } from "./lib/analytics.js";
 import { trackPreviousRoute } from "./lib/attribution.js";
 import { isRouteEnabled } from "./lib/featureFlags.js";
+import { CAMINO_B_LANDING_URL } from "./lib/env.js";
+
+// El camino B vive en una landing independiente cuando VITE_CAMINO_B_LANDING_URL está definida.
+const CAMINO_B_PATH = "/soluciones/empresa-establecida";
+const caminoBIsExternal = CAMINO_B_LANDING_URL.length > 0;
 
 import Home from "./pages/Home.jsx";
 import Mapa from "./pages/Mapa.jsx";
@@ -46,7 +52,8 @@ export default function App() {
   useRevealObserver([location.pathname]);
   useEffect(() => {
     trackPreviousRoute(location.pathname);
-    trackPageView(location.pathname);
+    // La landing externa registra su propio page_view; aquí no se cuenta la ruta que solo redirige.
+    if (!(caminoBIsExternal && location.pathname === CAMINO_B_PATH)) trackPageView(location.pathname);
   }, [location.pathname]);
   return (
     <>
@@ -68,6 +75,7 @@ export default function App() {
 
           <Route path="/soluciones" element={<SolucionesHub />} />
           <Route path="/soluciones/por-modelo" element={<PorModelo />} />
+          {caminoBIsExternal && <Route path={CAMINO_B_PATH} element={<ExternalRedirect to={CAMINO_B_LANDING_URL} />} />}
           <Route path="/soluciones/:slug" element={<SolucionRecorrido />} />
 
           <Route path="/recursos" element={<RecursosHub />} />
