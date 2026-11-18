@@ -7,11 +7,19 @@ import ExternalRedirect from "./components/ExternalRedirect.jsx";
 import { trackPageView } from "./lib/analytics.js";
 import { trackPreviousRoute } from "./lib/attribution.js";
 import { isRouteEnabled } from "./lib/featureFlags.js";
-import { CAMINO_B_LANDING_URL } from "./lib/env.js";
+import { CAMINO_B_PATH, caminoBIsExternal, caminoBLandingUrl, isCaminoBHash } from "./lib/caminoB.js";
 
-// El camino B vive en una landing independiente cuando VITE_CAMINO_B_LANDING_URL está definida.
-const CAMINO_B_PATH = "/soluciones/empresa-establecida";
-const caminoBIsExternal = CAMINO_B_LANDING_URL.length > 0;
+// Clic en un link interno al camino B externo: navegación real del navegador, que conserva la página
+// actual hasta pintar la landing. En captura, antes del onClick de <Link>, que respeta defaultPrevented.
+function followCaminoBLink(event) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest?.("a[href]");
+  if (!link || link.target === "_blank") return;
+  const url = new URL(link.href);
+  if (url.origin !== window.location.origin || url.pathname !== window.location.pathname || !isCaminoBHash(url.hash)) return;
+  event.preventDefault();
+  window.location.assign(caminoBLandingUrl(url.hash));
+}
 
 import Home from "./pages/Home.jsx";
 import Mapa from "./pages/Mapa.jsx";
@@ -55,6 +63,13 @@ export default function App() {
     // La landing externa registra su propio page_view; aquí no se cuenta la ruta que solo redirige.
     if (!(caminoBIsExternal && location.pathname === CAMINO_B_PATH)) trackPageView(location.pathname);
   }, [location.pathname]);
+  useEffect(() => {
+    if (!caminoBIsExternal) return;
+    document.addEventListener("click", followCaminoBLink, true);
+    return () => document.removeEventListener("click", followCaminoBLink, true);
+  }, []);
+  // Llegada por navegación programática o historial: redirige sin pintar el header y el footer vacíos.
+  if (caminoBIsExternal && location.pathname === CAMINO_B_PATH) return <ExternalRedirect />;
   return (
     <>
       <a href="#main" className="skiplink">Saltar al contenido</a>
@@ -75,7 +90,6 @@ export default function App() {
 
           <Route path="/soluciones" element={<SolucionesHub />} />
           <Route path="/soluciones/por-modelo" element={<PorModelo />} />
-          {caminoBIsExternal && <Route path={CAMINO_B_PATH} element={<ExternalRedirect to={CAMINO_B_LANDING_URL} />} />}
           <Route path="/soluciones/:slug" element={<SolucionRecorrido />} />
 
           <Route path="/recursos" element={<RecursosHub />} />
