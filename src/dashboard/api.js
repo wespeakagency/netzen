@@ -173,3 +173,15 @@ export function sendProposal({ leadId, offering, customPrice, notes = "" }) {
   if (notes.trim()) payload.notes = notes.trim();
   return mutateLead("sendProposal", payload);
 }
+
+export function sendLeadEmail({ leadId, template = "libre", subject, message, ctaText = "", ctaUrl = "" }) {
+  if (!leadId) throw new Error("leadId requerido");
+  return mutateLead("sendEmail", {
+    lead_id: leadId,
+    template,
+    subject: String(subject || "").trim(),
+    message: String(message || "").trim(),
+    cta_text: String(ctaText || "").trim(),
+    cta_url: String(ctaUrl || "").trim(),
+  });
+}

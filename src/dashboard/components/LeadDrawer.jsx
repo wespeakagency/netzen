@@ -4,7 +4,7 @@ import {
   Users, Wallet, CalendarClock, Wrench, BarChart3, Sparkles, HelpCircle,
   Archive, ArchiveRestore, Save, ShieldAlert, ArrowRight, ExternalLink,
 } from "lucide-react";
-import { fetchTouchEvents, logContactFromDashboard, sendProposal } from "../api.js";
+import { fetchTouchEvents, logContactFromDashboard, sendLeadEmail, sendProposal } from "../api.js";
 import { BUSINESS_MODELS } from "../../lib/leadCatalogs.js";
 import { PAISES, detectCountryFromPhone, replaceLadaInPhone, getLada } from "../../lib/paisesLadas.js";
 import {
@@ -97,6 +97,7 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
   const [touchStatus, setTouchStatus] = useState("idle"); // idle | loading | ok | error
   const [scoringPopoverOpen, setScoringPopoverOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
   const [editValues, setEditValues] = useState({});
   const [confirmAction, setConfirmAction] = useState(null);
   const [sensitiveStatus, setSensitiveStatus] = useState("idle");
@@ -708,17 +709,17 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
                 </a>
               )}
               {lead.work_email && (
-                <a
-                  href={`mailto:${lead.work_email}`}
+                <button
+                  type="button"
                   className="lead-drawer-action lead-drawer-action--email"
-                  onClick={() => handleContactClick("email_dashboard")}
+                  onClick={() => setEmailOpen(true)}
                 >
                   <span className="lead-drawer-action-icon" aria-hidden="true"><Mail size={16} /></span>
                   <span className="lead-drawer-action-label">
                     <span>Enviar email</span>
                     <span className="lead-drawer-action-sub">{lead.work_email}</span>
                   </span>
-                </a>
+                </button>
               )}
               {lead.whatsapp && (
                 <button
@@ -925,6 +926,31 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
           </footer>
         </div>
       </aside>
+      {emailOpen && (
+        <EmailModal
+          lead={lead}
+          sentEmails={touchEvents.filter((evt) => evt.channel === "email_dashboard" && evt.template)}
+          onClose={() => setEmailOpen(false)}
+          onSent={(data) => {
+            setEmailOpen(false);
+            // sendEmail ya avanzó la etapa y registró el toque en el backend; aquí solo se refleja.
+            const leadId = lead?.lead_id;
+            if (!leadId) return;
+            if (data?.stageAdvanced && onPatchLead) {
+              onPatchLead({
+                leadId,
+                patch: { lifecycle_stage: "contactado", last_touch_at: new Date().toISOString() },
+              });
+            }
+            fetchTouchEvents(leadId, { force: true })
+              .then((res) => {
+                if (!isMountedRef.current || notesLeadIdRef.current !== leadId) return;
+                if (res && Array.isArray(res.events)) setTouchEvents(res.events);
+              })
+              .catch(() => {});
+          }}
+        />
+      )}
       {editOpen && (
         <div className="sensitive-modal-overlay" onClick={(e) => { e.stopPropagation(); if (sensitiveStatus !== "saving") setEditOpen(false); }}>
           <form className="sensitive-modal" onSubmit={saveEdit} onClick={(e) => e.stopPropagation()}>
@@ -1543,6 +1569,148 @@ const IRVING_STEPS = [
   { key: "contacto_propuesta", label: "Propuesta", emptyLabel: "No" },
 ];
 
+// Textos precargados del modal de email. El saludo ("Hola {nombre},") lo pone la plantilla del backend.
+// Las claves deben coincidir con EMAIL_TEMPLATE_KEYS en apps-script/Code.gs.
+// Ningún preset trae enlace: el equipo pega su agenda real para que el botón aparezca.
+const EMAIL_PRESETS = {
+  libre: {
+    label: "Libre / primer contacto",
+    subject: "Seguimiento de tu consulta · Netzen",
+    message: "",
+    ctaText: "",
+  },
+  seguimiento: {
+    label: "2º toque · Seguimiento sin respuesta",
+    subject: "¿Pudiste ver mi mensaje anterior?",
+    message:
+      "Hace unos días te escribí sobre cómo Netzen puede ayudarte a ordenar tu operación y escalar, y no quise dejar el tema en el aire.\n\n" +
+      "Sé que tu agenda está llena, así que te lo hago fácil: en 15 minutos te muestro cómo lo están resolviendo otras empresas parecidas a la tuya, sin compromiso.\n\n" +
+      "Si hoy no es el momento, avísame y lo retomamos cuando te convenga.",
+    ctaText: "Agendar 15 minutos",
+  },
+  valor: {
+    label: "3er toque · Aporte de valor",
+    subject: "Una idea para tu operación",
+    message:
+      "Muchas empresas que nos contactan tienen el mismo reto: la información vive repartida entre hojas de cálculo, WhatsApp y correos, y nadie ve el panorama completo.\n\n" +
+      "Con Netzen la concentran en un solo lugar y toman decisiones con datos al día.\n\n" +
+      "Si te sirve, en una llamada corta te muestro cómo se vería con tus propios procesos.",
+    ctaText: "Ver cómo funciona",
+  },
+  cierre: {
+    label: "4º toque · Cierre de ciclo",
+    subject: "¿Dejamos esto en pausa?",
+    message:
+      "Te he escrito un par de veces y no he tenido respuesta, así que imagino que no es buen momento. No quiero llenarte la bandeja.\n\n" +
+      "Voy a dejar tu solicitud en pausa por ahora. Si más adelante quieres retomarlo, solo responde este correo y lo reactivamos.\n\n" +
+      "Gracias por tu tiempo.",
+    ctaText: "",
+  },
+};
+
+// Siguiente paso sugerido según cuántos correos con plantilla lleva el lead.
+const EMAIL_SEQUENCE = ["libre", "seguimiento", "valor", "cierre"];
+
+function formatEmailDate(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("es-MX", { day: "numeric", month: "short" });
+}
+
+function EmailModal({ lead, sentEmails = [], onClose, onSent }) {
+  const suggested = EMAIL_SEQUENCE[Math.min(sentEmails.length, EMAIL_SEQUENCE.length - 1)];
+  const [preset, setPreset] = useState(suggested);
+  const [subject, setSubject] = useState(EMAIL_PRESETS[suggested].subject);
+  const [message, setMessage] = useState(EMAIL_PRESETS[suggested].message);
+  const [ctaText, setCtaText] = useState(EMAIL_PRESETS[suggested].ctaText);
+  const [ctaUrl, setCtaUrl] = useState("");
+  const lastSent = sentEmails[0];
+
+  const applyPreset = (key) => {
+    const p = EMAIL_PRESETS[key];
+    if (!p) return;
+    setPreset(key);
+    setSubject(p.subject);
+    setMessage(p.message);
+    setCtaText(p.ctaText);
+  };
+  const [status, setStatus] = useState("idle"); // idle | saving | error
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const handleKey = (e) => {
+      if (e.key === "Escape" && status !== "saving") onClose();
+    };
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [onClose, status]);
+
+  const handleSend = async (e) => {
+    e.preventDefault();
+    if (!lead?.lead_id) return;
+    setStatus("saving");
+    setError("");
+    try {
+      const data = await sendLeadEmail({ leadId: lead.lead_id, template: preset, subject, message, ctaText, ctaUrl });
+      onSent(data);
+    } catch (err) {
+      setStatus("error");
+      setError(err.message || "No se pudo enviar el correo");
+    }
+  };
+
+  const firstName = (lead?.full_name || "").split(" ")[0] || "cliente";
+
+  return (
+    <div className="sensitive-modal-overlay" onClick={(e) => { e.stopPropagation(); if (status !== "saving") onClose(); }}>
+      <form className="sensitive-modal" onSubmit={handleSend} onClick={(e) => e.stopPropagation()}>
+        <div className="sensitive-modal-head">
+          <div>
+            <h3>Enviar email</h3>
+            <p>Se enviará con la plantilla de Netzen a <strong>{lead?.work_email || "sin email"}</strong>.</p>
+            <p>
+              {sentEmails.length === 0
+                ? "Aún no se le ha enviado ningún correo con plantilla."
+                : `Lleva ${sentEmails.length} ${sentEmails.length === 1 ? "correo" : "correos"} con plantilla. Último: ${EMAIL_PRESETS[lastSent.template]?.label || lastSent.template}${formatEmailDate(lastSent.event_at) ? `, el ${formatEmailDate(lastSent.event_at)}` : ""}.`}
+            </p>
+          </div>
+        </div>
+        <label className="lead-edit-field lead-edit-field--wide">
+          <span>Plantilla de mensaje</span>
+          <select value={preset} onChange={(e) => applyPreset(e.target.value)}>
+            {Object.entries(EMAIL_PRESETS).map(([key, p]) => (
+              <option key={key} value={key}>{p.label}{key === suggested ? " (sugerida)" : ""}</option>
+            ))}
+          </select>
+        </label>
+        <label className="lead-edit-field lead-edit-field--wide">
+          <span>Asunto</span>
+          <input type="text" value={subject} maxLength={150} required onChange={(e) => setSubject(e.target.value)} />
+        </label>
+        <label className="lead-edit-field lead-edit-field--wide">
+          <span>Mensaje (el correo abre con "Hola {firstName},")</span>
+          <textarea value={message} maxLength={5000} rows={7} required onChange={(e) => setMessage(e.target.value)} placeholder="Escribe aquí el cuerpo del mensaje…" />
+        </label>
+        <label className="lead-edit-field lead-edit-field--half">
+          <span>Texto del botón (opcional)</span>
+          <input type="text" value={ctaText} maxLength={60} placeholder="Agendar una demo" onChange={(e) => setCtaText(e.target.value)} />
+        </label>
+        <label className="lead-edit-field lead-edit-field--half">
+          <span>Enlace del botón (sin enlace no aparece el botón)</span>
+          <input type="url" value={ctaUrl} maxLength={500} placeholder="https://" onChange={(e) => setCtaUrl(e.target.value)} />
+        </label>
+        {error && <p className="sensitive-modal-error">{error}</p>}
+        <div className="sensitive-modal-actions">
+          <button type="button" className="btn btn-ghost" disabled={status === "saving"} onClick={onClose}>Cancelar</button>
+          <button type="submit" className="btn btn-primary" disabled={status === "saving" || !lead?.work_email || !message.trim()}>
+            {status === "saving" ? "Enviando…" : "Enviar email"}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function ProposalModal({ lead, onClose, onSent }) {
   const [offering, setOffering] = useState("esencial");
   const [customPrice, setCustomPrice] = useState("");
@@ -1870,7 +2038,12 @@ function describeTouchEvent(evt) {
     return { icon: MessageCircle, tone: "whatsapp", title: "WhatsApp enviado desde el aviso de correo" };
   }
   if (channel === "email_dashboard") {
-    return { icon: Mail, tone: "email", title: "Correo enviado desde el panel" };
+    const preset = evt.template ? EMAIL_PRESETS[evt.template] : null;
+    if (evt.template) {
+      return { icon: Mail, tone: "email", title: `Correo enviado: ${preset?.label || evt.template}` };
+    }
+    // Eventos sin plantilla vienen del mailto anterior: solo se abrió el cliente de correo.
+    return { icon: Mail, tone: "email", title: "Correo abierto desde el panel" };
   }
   if (channel === "email_email") {
     return { icon: Mail, tone: "email", title: "Correo enviado desde el aviso de correo" };
