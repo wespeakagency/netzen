@@ -6,17 +6,21 @@ entregable
 entregables
 docs/*
 .DS_Store
+# El backend de Apps Script vive en su propio repo dentro de apps-script/
 apps-script
 scripts
 *.local
 .env
 .env.*
 *.md
-vite.config.js
-vite.dashboard.config.js
-package.json
-package-lock.json
+
+# Identificadores de proyecto de Apps Script (clasp). Nunca al repo.
+.clasp.json
+.clasprc.json
 
 
 # Handoff temporal Claude <-> Codex
 .claude/handoff/
+
+# Evidencia temporal de Playwright MCP
+.playwright-mcp/
