@@ -3,23 +3,10 @@ import { Routes, Route, useLocation, Navigate } from "react-router-dom";
 import { SiteHeader, SiteFooter, FloatingActions, ScrollToTop } from "./components/chrome.jsx";
 import { useRevealObserver } from "./components/ui.jsx";
 import ConsentBanner from "./components/ConsentBanner.jsx";
-import ExternalRedirect from "./components/ExternalRedirect.jsx";
 import { trackPageView } from "./lib/analytics.js";
 import { trackPreviousRoute } from "./lib/attribution.js";
 import { isRouteEnabled } from "./lib/featureFlags.js";
-import { CAMINO_B_PATH, caminoBIsExternal, caminoBLandingUrl, isCaminoBHash } from "./lib/caminoB.js";
-
-// Clic en un link interno al camino B externo: navegación real del navegador, que conserva la página
-// actual hasta pintar la landing. En captura, antes del onClick de <Link>, que respeta defaultPrevented.
-function followCaminoBLink(event) {
-  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  const link = event.target.closest?.("a[href]");
-  if (!link || link.target === "_blank") return;
-  const url = new URL(link.href);
-  if (url.origin !== window.location.origin || url.pathname !== window.location.pathname || !isCaminoBHash(url.hash)) return;
-  event.preventDefault();
-  window.location.assign(caminoBLandingUrl(url.hash));
-}
+import { CAMINO_B_PATH } from "./lib/caminoB.js";
 
 import Home from "./pages/Home.jsx";
 import Mapa from "./pages/Mapa.jsx";
@@ -36,6 +23,7 @@ import ConsultingServicio from "./pages/consulting/Servicio.jsx";
 import SolucionesHub from "./pages/soluciones/Hub.jsx";
 import SolucionRecorrido from "./pages/soluciones/Recorrido.jsx";
 import PorModelo from "./pages/soluciones/PorModelo.jsx";
+import CaminoBLanding from "./pages/soluciones/CaminoBLanding.jsx";
 
 import RecursosHub from "./pages/recursos/Hub.jsx";
 import Blog from "./pages/recursos/Blog.jsx";
@@ -60,16 +48,9 @@ export default function App() {
   useRevealObserver([location.pathname]);
   useEffect(() => {
     trackPreviousRoute(location.pathname);
-    // La landing externa registra su propio page_view; aquí no se cuenta la ruta que solo redirige.
-    if (!(caminoBIsExternal && location.pathname === CAMINO_B_PATH)) trackPageView(location.pathname);
+    trackPageView(location.pathname);
   }, [location.pathname]);
-  useEffect(() => {
-    if (!caminoBIsExternal) return;
-    document.addEventListener("click", followCaminoBLink, true);
-    return () => document.removeEventListener("click", followCaminoBLink, true);
-  }, []);
-  // Llegada por navegación programática o historial: redirige sin pintar el header y el footer vacíos.
-  if (caminoBIsExternal && location.pathname === CAMINO_B_PATH) return <ExternalRedirect />;
+  if (location.pathname === CAMINO_B_PATH) return <CaminoBLanding />;
   return (
     <>
       <a href="#main" className="skiplink">Saltar al contenido</a>
