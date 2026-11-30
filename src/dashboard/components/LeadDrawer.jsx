@@ -1251,23 +1251,22 @@ function ScoringPeekPopover({ lead, onSeeMore }) {
   );
 }
 
-// Agrupa eventos por tipo de acción (tone) para mostrar 1 entrada por acción.
-// whatsapp_dashboard + whatsapp_email = 1 fila "WhatsApp". El backend sigue guardando
-// cada evento individualmente en 02_TOUCH_EVENTS para trazabilidad completa.
+// Agrupa eventos por lo que significan (kind), no por color (tone): agrupar por tone mezclaba
+// "correo enviado" con "aviso leído" y una apertura posterior escondía el envío. Cada grupo
+// guarda su evento más reciente completo (con template) y cuántas veces pasó. El backend sigue
+// guardando cada evento individualmente en 02_TOUCH_EVENTS.
 function groupEventsByChannel(events) {
   const map = new Map();
   for (const e of events || []) {
-    const meta = describeTouchEvent(e);
-    const key = meta.tone;
-    if (!map.has(key)) {
-      map.set(key, { channel: e.channel, tone: meta.tone, latestAt: "", latestId: "" });
-    }
+    const key = describeTouchEvent(e).kind;
+    if (!map.has(key)) map.set(key, { latest: null, latestAt: "", latestId: "", count: 0 });
     const g = map.get(key);
+    g.count += 1;
     const at = String(e.event_at || "");
-    if (!g.latestAt || at.localeCompare(g.latestAt) > 0) {
+    if (!g.latest || at.localeCompare(g.latestAt) > 0) {
+      g.latest = e;
       g.latestAt = at;
       g.latestId = e.event_id || `${at}-${key}`;
-      g.channel = e.channel;
     }
   }
   return Array.from(map.values()).sort((a, b) => (b.latestAt || "").localeCompare(a.latestAt || ""));
@@ -1293,7 +1292,7 @@ function TouchTimeline({ events, status }) {
   return (
     <ul className="lead-drawer-timeline">
       {grouped.map((g) => {
-        const meta = describeTouchEvent({ channel: g.channel });
+        const meta = describeTouchEvent(g.latest);
         const Icon = meta.icon;
         const timeMeta = timeSince(g.latestAt);
         return (
@@ -1302,7 +1301,10 @@ function TouchTimeline({ events, status }) {
               <Icon size={16} strokeWidth={2} />
             </span>
             <div className="lead-drawer-timeline-body">
-              <div className="lead-drawer-timeline-title">{meta.title}</div>
+              <div className="lead-drawer-timeline-title">
+                {meta.title}
+                {g.count > 1 && <span className="lead-drawer-timeline-count"> ×{g.count}</span>}
+              </div>
               <div className="lead-drawer-timeline-time">
                 {timeMeta ? timeMeta.label : formatDate(g.latestAt)}
               </div>
@@ -2256,52 +2258,59 @@ function PipelineStepper({ current, onSelect, disabled }) {
   );
 }
 
-// Canales que representan un intento de contacto REAL hacia el lead (no "aviso visto por Netzen").
-// email_opened queda fuera a propósito: es el pixel del correo de notificación interno, no un contacto saliente.
+// Canales que cuentan como contacto con el lead, con la misma regla que el backend para avanzar
+// a "contactado": WhatsApp (clic desde panel o aviso) y correos enviados con plantilla.
+// Quedan fuera email_opened (el equipo leyó el aviso), email_email y el email_dashboard sin
+// plantilla (solo abrieron el cliente de correo con mailto, no confirman un envío).
 const CONTACT_CHANNEL_MAP = {
   whatsapp:           { key: "whatsapp", label: "WhatsApp", icon: MessageCircle },
   whatsapp_dashboard: { key: "whatsapp", label: "WhatsApp", icon: MessageCircle },
   whatsapp_email:     { key: "whatsapp", label: "WhatsApp", icon: MessageCircle },
   email_dashboard:    { key: "email",    label: "Correo",   icon: Mail },
-  email_email:        { key: "email",    label: "Correo",   icon: Mail },
 };
 
 function deriveContactedChannels(touchEvents) {
   const seen = new Map();
   for (const evt of touchEvents || []) {
-    const def = CONTACT_CHANNEL_MAP[String(evt.channel || "").toLowerCase()];
+    const channel = String(evt.channel || "").toLowerCase();
+    if (channel === "email_dashboard" && !evt.template) continue;
+    const def = CONTACT_CHANNEL_MAP[channel];
     if (def && !seen.has(def.key)) seen.set(def.key, def);
   }
   return Array.from(seen.values());
 }
 
+// Los títulos dicen lo que el sistema sabe: un clic en wa.me o mailto abre la app, no confirma
+// que el mensaje salió. Solo sendEmail confirma un envío.
 function describeTouchEvent(evt) {
-  const channel = String(evt.channel || "").toLowerCase();
+  const channel = String(evt?.channel || "").toLowerCase();
   if (channel === "email_opened") {
-    return { icon: Mail, tone: "email", title: "Postulación recibida y notificada al equipo" };
+    return { kind: "notice_read", icon: Mail, tone: "neutral", title: "El equipo abrió el aviso del lead" };
   }
   if (channel === "whatsapp_dashboard") {
-    return { icon: MessageCircle, tone: "whatsapp", title: "WhatsApp enviado desde el panel" };
+    return { kind: "wa_panel", icon: MessageCircle, tone: "whatsapp", title: "WhatsApp abierto desde el panel" };
   }
   if (channel === "whatsapp_email" || channel === "whatsapp") {
-    return { icon: MessageCircle, tone: "whatsapp", title: "WhatsApp enviado desde el aviso de correo" };
+    return { kind: "wa_notice", icon: MessageCircle, tone: "whatsapp", title: "WhatsApp abierto desde el aviso" };
   }
   if (channel === "email_dashboard") {
-    const preset = evt.template ? EMAIL_PRESETS[evt.template] : null;
     if (evt.template) {
-      return { icon: Mail, tone: "email", title: `Correo enviado: ${preset?.label || evt.template}` };
+      const preset = EMAIL_PRESETS[evt.template];
+      return { kind: "email_sent", icon: Mail, tone: "email", title: `Correo enviado: ${preset?.label || evt.template}` };
     }
-    // Eventos sin plantilla vienen del mailto anterior: solo se abrió el cliente de correo.
-    return { icon: Mail, tone: "email", title: "Correo abierto desde el panel" };
+    return { kind: "email_mailto", icon: Mail, tone: "neutral", title: "Correo abierto desde el panel (sin confirmar envío)" };
   }
   if (channel === "email_email") {
-    return { icon: Mail, tone: "email", title: "Correo enviado desde el aviso de correo" };
+    return { kind: "email_notice", icon: Mail, tone: "neutral", title: "Correo abierto desde el aviso (sin confirmar envío)" };
+  }
+  if (channel === "proposal_email") {
+    return { kind: "proposal", icon: Mail, tone: "email", title: "Propuesta enviada" };
   }
   if (channel === "manual" || channel === "dashboard") {
-    return { icon: Edit3, tone: "manual", title: "Etapa actualizada manualmente" };
+    return { kind: "stage_manual", icon: Edit3, tone: "manual", title: "Etapa actualizada manualmente" };
   }
   if (channel === "nota_interna") {
-    return { icon: Save, tone: "manual", title: "Nota interna guardada" };
+    return { kind: "note", icon: Save, tone: "manual", title: "Nota interna guardada" };
   }
-  return { icon: Activity, tone: "neutral", title: channel || "Evento" };
+  return { kind: `other:${channel}`, icon: Activity, tone: "neutral", title: channel || "Evento" };
 }

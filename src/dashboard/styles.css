@@ -4098,6 +4098,7 @@ button.pipeline-step:disabled {
 .lead-drawer-timeline-icon--whatsapp { color: #15803d; }
 .lead-drawer-timeline-icon--manual { color: #4f46e5; }
 .lead-drawer-timeline-icon--neutral { color: var(--nz-text-muted); }
+.lead-drawer-timeline-count { color: var(--nz-text-muted); font-weight: 500; }
 
 .lead-drawer-timeline-body {
   flex: 1;
