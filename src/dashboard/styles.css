@@ -2746,6 +2746,33 @@ body {
   color: var(--nz-text-muted);
 }
 
+/* Historial de notas: lista de solo lectura bajo las observaciones. */
+.irving-note-history { display: flex; flex-direction: column; gap: 8px; }
+.irving-note-history-list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.irving-note-history-item {
+  padding: 9px 12px;
+  border: 1px solid var(--nz-border);
+  border-left: 3px solid var(--nz-border);
+  border-radius: 8px;
+  background: #fff;
+}
+.irving-note-history-item:first-child { border-left-color: var(--nz-red); }
+.irving-note-history-date { display: block; margin-bottom: 3px; font-size: 11px; color: var(--nz-text-muted); }
+.irving-note-history-text { margin: 0; font-size: 13px; line-height: 1.45; color: var(--nz-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.irving-note-history-toggle {
+  align-self: flex-start;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--nz-red);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.irving-note-history-toggle:hover { text-decoration: underline; }
+.irving-note-history-toggle:focus-visible { outline: 2px solid var(--nz-red); outline-offset: 2px; }
+
 .irving-notes-input {
   width: 100%;
   padding: 9px 12px;

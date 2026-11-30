@@ -169,10 +169,15 @@ export function App() {
 
   const handleLogNote = useCallback(async ({ leadId, note }) => {
     invalidatePendingLoads();
-    await logNote({ leadId, note });
+    const result = await logNote({ leadId, note });
     invalidatePendingLoads();
     setLeads((prev) => prev.map((lead) => lead.lead_id === leadId ? { ...lead, observaciones_seguimiento: note } : lead));
-    showToast({ type: "success", message: "Nota guardada en el historial" });
+    // history_ok === false: la nota quedó como observación vigente pero no entró al historial.
+    if (result?.history_ok === false) {
+      showToast({ type: "error", message: "La nota se guardó como observación, pero no quedó en el historial de notas." });
+    } else {
+      showToast({ type: "success", message: "Nota guardada en el historial" });
+    }
   }, [invalidatePendingLoads, showToast]);
 
   const handleArchiveLead = useCallback(async ({ leadId, reason, confirmation }) => {

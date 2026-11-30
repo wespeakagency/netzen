@@ -552,6 +552,8 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
   const aging = timeSince(lead.created_at, lead.lifecycle_stage);
   const contactedChannels = deriveContactedChannels(touchEvents);
   const sentEmails = touchEvents.filter((evt) => evt.channel === "email_dashboard" && evt.template);
+  // Las notas antiguas (antes de guardar el texto en el historial) no traen note y no se listan.
+  const noteHistory = touchEvents.filter((evt) => evt.channel === "nota_interna" && evt.note);
   // Sin historial cargado no se sabe en qué toque va: no sugerir para no mostrar "primer correo" de más.
   const emailNext = touchStatus === "ok" ? getEmailNextStep(sentEmails, lead.lifecycle_stage) : null;
 
@@ -765,6 +767,7 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
               onSaveField={saveIrvingField}
               emailNext={lead.work_email ? emailNext : null}
               onOpenEmail={() => setEmailOpen(true)}
+              noteHistory={touchStatus === "ok" ? noteHistory : null}
             />
           )}
 
@@ -2051,7 +2054,40 @@ function EmailNextStep({ next, onOpen }) {
   );
 }
 
-function IrvingTracker({ lead, status, error, notes, onNotesChange, onNotesSave, onNotesSaveLog, notesStatus, loggedValue, currentStage, onStageAdvance, onSaveField, emailNext, onOpenEmail }) {
+const NOTE_HISTORY_PREVIEW = 3;
+
+function formatNoteDate(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("es-MX", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+// Notas registradas con "Guardar en historial", de la más reciente a la más antigua.
+// observaciones_seguimiento solo guarda la vigente; esta lista sale de 02_TOUCH_EVENTS.
+function NoteHistory({ notes }) {
+  const [expanded, setExpanded] = useState(false);
+  const visible = expanded ? notes : notes.slice(0, NOTE_HISTORY_PREVIEW);
+  return (
+    <div className="irving-note-history">
+      <span className="irving-notes-label">Historial de notas ({notes.length})</span>
+      <ul className="irving-note-history-list">
+        {visible.map((evt) => (
+          <li key={evt.event_id || evt.event_at} className="irving-note-history-item">
+            <time className="irving-note-history-date" dateTime={evt.event_at}>{formatNoteDate(evt.event_at)}</time>
+            <p className="irving-note-history-text">{evt.note}</p>
+          </li>
+        ))}
+      </ul>
+      {notes.length > NOTE_HISTORY_PREVIEW && (
+        <button type="button" className="irving-note-history-toggle" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? "Ver menos" : `Ver todas (${notes.length})`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function IrvingTracker({ lead, status, error, notes, onNotesChange, onNotesSave, onNotesSaveLog, notesStatus, loggedValue, currentStage, onStageAdvance, onSaveField, emailNext, onOpenEmail, noteHistory }) {
   const [pendingPrompt, setPendingPrompt] = useState(null);
 
   const handleStepChange = (step, newValue) => {
@@ -2145,6 +2181,8 @@ function IrvingTracker({ lead, status, error, notes, onNotesChange, onNotesSave,
           )}
         </div>
       </div>
+
+      {noteHistory?.length > 0 && <NoteHistory notes={noteHistory} />}
     </div>
   );
 }
