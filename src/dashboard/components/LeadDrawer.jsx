@@ -1693,14 +1693,41 @@ const EMAIL_ASSETS_BASE = "https://netzen.global/assets/email";
 // La firma real sale de las Script Properties (EMAIL_SIGNER_*), que el panel no conoce: aquí se
 // muestran los valores por defecto del backend. React escapa el texto, igual que escapeHtml_.
 function EmailPreview({ to, firstName, subject, message, ctaText, ctaUrl }) {
+  const canvasRef = useRef(null);
+  const cardRef = useRef(null);
+  const [scale, setScale] = useState(1);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const card = cardRef.current;
+    if (!canvas || !card) return undefined;
+
+    const fitPreview = () => {
+      // The card keeps its natural layout dimensions; only the visual transform
+      // changes, so editing a long message cannot create a scrollbar in preview.
+      const availableHeight = canvas.clientHeight - 32;
+      const naturalHeight = card.offsetHeight;
+      const nextScale = naturalHeight > 0 && availableHeight > 0
+        ? Math.min(1, availableHeight / naturalHeight)
+        : 1;
+      setScale((current) => Math.abs(current - nextScale) < 0.01 ? current : nextScale);
+    };
+
+    const observer = new ResizeObserver(fitPreview);
+    observer.observe(canvas);
+    observer.observe(card);
+    fitPreview();
+    return () => observer.disconnect();
+  }, [subject, message, ctaText, ctaUrl]);
+
   return (
-    <div className="email-preview">
+    <div className="email-preview" style={{ "--email-preview-scale": scale }}>
       <div className="email-preview-meta">
         <p><span>Para</span> {to || "sin email"}</p>
         <p className="email-preview-subject">{subject.trim() || "(sin asunto)"}</p>
       </div>
-      <div className="email-preview-canvas" aria-label="Vista previa del correo">
-        <div className="email-preview-card">
+      <div ref={canvasRef} className="email-preview-canvas" aria-label="Vista previa del correo">
+        <div ref={cardRef} className="email-preview-card">
           <img
             className="email-preview-header"
             src={`${EMAIL_ASSETS_BASE}/netzen-email-header.png`}

@@ -4380,16 +4380,16 @@ button.pipeline-step:disabled {
 .email-modal-tabs { display:none; }
 .email-modal-body.email-modal-body--split { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-rows:minmax(0,1fr); padding:0; overflow:hidden; }
 .email-modal-pane { min-height:0; overflow-y:auto; padding:20px 24px; }
-.email-modal-pane--preview { border-left:1px solid #eceff3; background:#faf7f8; }
+.email-modal-pane--preview { display:flex; flex-direction:column; border-left:1px solid #eceff3; background:#faf7f8; overflow:hidden; }
 
 /* Vista previa: colores fijos de emailBase.html (paleta Netzen Rojo), no del panel. */
-.email-preview { display:flex; flex-direction:column; gap:10px; }
+.email-preview { display:flex; flex:1 1 auto; flex-direction:column; gap:10px; min-height:0; }
 .email-preview-meta { padding:10px 12px; border:1px solid #eceff3; border-radius:10px; background:#fff; font-size:13px; color:#5b6574; }
 .email-preview-meta p { margin:0; }
 .email-preview-meta span { display:inline-block; min-width:38px; color:#7a8491; }
 .email-preview-subject { margin-top:4px!important; color:#18202c; font-weight:700; overflow-wrap:anywhere; }
-.email-preview-canvas { padding:16px 12px; border-radius:10px; background:#F4EFF0; }
-.email-preview-card { max-width:600px; margin:0 auto; overflow:hidden; border-radius:8px; background:#fff; font-family:Lato, Arial, Helvetica, sans-serif; color:#17191C; }
+.email-preview-canvas { display:flex; flex:1 1 auto; align-items:flex-start; justify-content:center; min-height:0; overflow:hidden; padding:16px 12px; border-radius:10px; background:#F4EFF0; }
+.email-preview-card { width:100%; max-width:600px; margin:0 auto; overflow:hidden; border-radius:8px; background:#fff; font-family:Lato, Arial, Helvetica, sans-serif; color:#17191C; transform:scale(var(--email-preview-scale,1)); transform-origin:top center; }
 .email-preview-header { display:block; width:100%; height:auto; background:#5C0513; color:#fff; font-family:Montserrat, Arial, sans-serif; font-weight:700; letter-spacing:3px; text-align:center; }
 .email-preview-content { padding:28px 28px 24px; }
 .email-preview-title { margin:0 0 14px; font-family:Montserrat, Arial, Helvetica, sans-serif; font-size:22px; line-height:28px; font-weight:700; color:#240810; }
