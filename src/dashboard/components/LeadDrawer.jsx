@@ -1624,7 +1624,14 @@ function EmailModal({ lead, sentEmails = [], onClose, onSent }) {
   const [message, setMessage] = useState(EMAIL_PRESETS[suggested].message);
   const [ctaText, setCtaText] = useState(EMAIL_PRESETS[suggested].ctaText);
   const [ctaUrl, setCtaUrl] = useState("");
+  const [sentData, setSentData] = useState(null);
   const lastSent = sentEmails[0];
+  // Un id por apertura del modal: si se reintenta tras un error de red, el backend no reenvía.
+  const requestIdRef = useRef(
+    typeof crypto !== "undefined" && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+  );
 
   const applyPreset = (key) => {
     const p = EMAIL_PRESETS[key];
@@ -1651,7 +1658,21 @@ function EmailModal({ lead, sentEmails = [], onClose, onSent }) {
     setStatus("saving");
     setError("");
     try {
-      const data = await sendLeadEmail({ leadId: lead.lead_id, template: preset, subject, message, ctaText, ctaUrl });
+      const data = await sendLeadEmail({
+        leadId: lead.lead_id,
+        requestId: requestIdRef.current,
+        template: preset,
+        subject,
+        message,
+        ctaText,
+        ctaUrl,
+      });
+      if (data?.tracking_ok === false) {
+        // El correo salió pero no quedó en el historial: avisar antes de cerrar para que no se reenvíe.
+        setSentData(data);
+        setStatus("sent_untracked");
+        return;
+      }
       onSent(data);
     } catch (err) {
       setStatus("error");
@@ -1700,12 +1721,23 @@ function EmailModal({ lead, sentEmails = [], onClose, onSent }) {
           <input type="url" value={ctaUrl} maxLength={500} placeholder="https://" onChange={(e) => setCtaUrl(e.target.value)} />
         </label>
         {error && <p className="sensitive-modal-error">{error}</p>}
-        <div className="sensitive-modal-actions">
-          <button type="button" className="btn btn-ghost" disabled={status === "saving"} onClick={onClose}>Cancelar</button>
-          <button type="submit" className="btn btn-primary" disabled={status === "saving" || !lead?.work_email || !message.trim()}>
-            {status === "saving" ? "Enviando…" : "Enviar email"}
-          </button>
-        </div>
+        {status === "sent_untracked" ? (
+          <>
+            <p className="sensitive-modal-error">
+              El correo se envió, pero no quedó registrado en el historial. No lo vuelvas a enviar; anótalo a mano si hace falta.
+            </p>
+            <div className="sensitive-modal-actions">
+              <button type="button" className="btn btn-primary" onClick={() => onSent(sentData)}>Entendido</button>
+            </div>
+          </>
+        ) : (
+          <div className="sensitive-modal-actions">
+            <button type="button" className="btn btn-ghost" disabled={status === "saving"} onClick={onClose}>Cancelar</button>
+            <button type="submit" className="btn btn-primary" disabled={status === "saving" || !lead?.work_email || !message.trim()}>
+              {status === "saving" ? "Enviando…" : "Enviar email"}
+            </button>
+          </div>
+        )}
       </form>
     </div>
   );

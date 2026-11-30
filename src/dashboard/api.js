@@ -174,10 +174,11 @@ export function sendProposal({ leadId, offering, customPrice, notes = "" }) {
   return mutateLead("sendProposal", payload);
 }
 
-export function sendLeadEmail({ leadId, template = "libre", subject, message, ctaText = "", ctaUrl = "" }) {
+export function sendLeadEmail({ leadId, requestId = "", template = "libre", subject, message, ctaText = "", ctaUrl = "" }) {
   if (!leadId) throw new Error("leadId requerido");
   return mutateLead("sendEmail", {
     lead_id: leadId,
+    request_id: requestId,
     template,
     subject: String(subject || "").trim(),
     message: String(message || "").trim(),
