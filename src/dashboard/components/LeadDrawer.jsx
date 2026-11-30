@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   X, Mail, MessageCircle, ChevronDown, ChevronRight, Copy, Check, Edit3, Activity,
   Users, Wallet, CalendarClock, Wrench, BarChart3, Sparkles, HelpCircle,
-  Archive, ArchiveRestore, Save, ShieldAlert, ArrowRight, ExternalLink,
+  Archive, ArchiveRestore, Save, ShieldAlert, ArrowRight, ExternalLink, Eye, PenLine,
 } from "lucide-react";
 import { fetchTouchEvents, logContactFromDashboard, sendLeadEmail, sendProposal } from "../api.js";
 import { BUSINESS_MODELS } from "../../lib/leadCatalogs.js";
@@ -1666,6 +1666,54 @@ function formatEmailDate(iso) {
   return d.toLocaleDateString("es-MX", { day: "numeric", month: "short" });
 }
 
+const EMAIL_ASSETS_BASE = "https://netzen.global/assets/email";
+
+// Réplica en React de apps-script/emailBase.html para ver el correo mientras se escribe, sin
+// llamar al backend. Si cambia la plantilla del backend, hay que cambiar esto también.
+// La firma real sale de las Script Properties (EMAIL_SIGNER_*), que el panel no conoce: aquí se
+// muestran los valores por defecto del backend. React escapa el texto, igual que escapeHtml_.
+function EmailPreview({ to, firstName, subject, message, ctaText, ctaUrl }) {
+  return (
+    <div className="email-preview">
+      <div className="email-preview-meta">
+        <p><span>Para</span> {to || "sin email"}</p>
+        <p className="email-preview-subject">{subject.trim() || "(sin asunto)"}</p>
+      </div>
+      <div className="email-preview-canvas" aria-label="Vista previa del correo">
+        <div className="email-preview-card">
+          <img
+            className="email-preview-header"
+            src={`${EMAIL_ASSETS_BASE}/netzen-email-header.png`}
+            width="600"
+            height="200"
+            alt="NETZEN"
+          />
+          <div className="email-preview-content">
+            <p className="email-preview-title">Hola {firstName},</p>
+            <p className={`email-preview-message${message.trim() ? "" : " is-empty"}`}>
+              {message.trim() || "Aquí aparecerá el cuerpo del mensaje."}
+            </p>
+            <p className="email-preview-muted">Quedamos atentos a tu respuesta.</p>
+            {ctaUrl && (
+              <span className="email-preview-btn" title={ctaUrl}>{ctaText.trim() || "Ver más"}</span>
+            )}
+            <div className="email-preview-signature">
+              <p className="email-preview-signer">Equipo Netzen</p>
+              <p>Ventas · Netzen</p>
+            </div>
+          </div>
+          <div className="email-preview-footer">
+            <img src={`${EMAIL_ASSETS_BASE}/netzen-email-logo.png`} width="100" height="32" alt="NETZEN" />
+            <p>Software para escalar tu empresa</p>
+            <p className="email-preview-footer-link">netzen.global</p>
+          </div>
+        </div>
+      </div>
+      <p className="email-modal-hint">La firma real usa el nombre, puesto y teléfono configurados en Apps Script.</p>
+    </div>
+  );
+}
+
 function EmailModal({ lead, sentEmails = [], onClose, onSent }) {
   const suggested = getEmailNextStep(sentEmails).key;
   const [preset, setPreset] = useState(suggested);
@@ -1693,6 +1741,9 @@ function EmailModal({ lead, sentEmails = [], onClose, onSent }) {
   const [status, setStatus] = useState("idle"); // idle | saving | error | sent_untracked
   const [error, setError] = useState("");
   const formRef = useRef(null);
+  // En pantalla ancha redactar y vista previa se ven juntas; view solo decide cuál se muestra
+  // en pantallas angostas, donde aparecen las pestañas.
+  const [view, setView] = useState("compose"); // compose | preview
 
   useEffect(() => {
     const trigger = document.activeElement;
@@ -1737,6 +1788,11 @@ function EmailModal({ lead, sentEmails = [], onClose, onSent }) {
   const handleSend = async (e) => {
     e.preventDefault();
     if (!lead?.lead_id) return;
+    // Desde la vista previa los campos no están montados y ⌘/Ctrl+Enter no pasa por la validación del form.
+    if (!subject.trim() || !message.trim() || (ctaUrl.trim() && !/^https:\/\//i.test(ctaUrl.trim()))) {
+      setView("compose");
+      return;
+    }
     setStatus("saving");
     setError("");
     try {
@@ -1797,7 +1853,37 @@ function EmailModal({ lead, sentEmails = [], onClose, onSent }) {
           </button>
         </header>
 
-        <div className="email-modal-body">
+        <div className="email-modal-tabs" role="tablist" aria-label="Modo del correo">
+          <button
+            type="button"
+            role="tab"
+            id="email-modal-tab-compose"
+            aria-selected={view === "compose"}
+            aria-controls="email-modal-panel"
+            className={`email-modal-tab${view === "compose" ? " is-active" : ""}`}
+            onClick={() => setView("compose")}
+          >
+            <PenLine size={14} aria-hidden="true" /> Redactar
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="email-modal-tab-preview"
+            aria-selected={view === "preview"}
+            aria-controls="email-modal-panel"
+            className={`email-modal-tab${view === "preview" ? " is-active" : ""}`}
+            onClick={() => setView("preview")}
+          >
+            <Eye size={14} aria-hidden="true" /> Vista previa
+          </button>
+        </div>
+
+        <div className="email-modal-body email-modal-body--split" id="email-modal-panel">
+          <div
+            className={`email-modal-pane email-modal-pane--compose${view === "compose" ? "" : " is-inactive"}`}
+            role="tabpanel"
+            aria-labelledby="email-modal-tab-compose"
+          >
           <fieldset className="email-modal-fieldset" disabled={locked}>
             <div className="email-modal-section">
               <span className="email-modal-label" id="email-modal-steps-label">Plantilla</span>
@@ -1897,6 +1983,22 @@ function EmailModal({ lead, sentEmails = [], onClose, onSent }) {
               </p>
             </div>
           </fieldset>
+          </div>
+
+          <div
+            className={`email-modal-pane email-modal-pane--preview${view === "preview" ? "" : " is-inactive"}`}
+            role="tabpanel"
+            aria-labelledby="email-modal-tab-preview"
+          >
+            <EmailPreview
+              to={lead?.work_email || ""}
+              firstName={firstName}
+              subject={subject}
+              message={message}
+              ctaText={ctaText}
+              ctaUrl={ctaUrlInvalid ? "" : ctaUrl.trim()}
+            />
+          </div>
         </div>
 
         <footer className="email-modal-footer">
@@ -1914,7 +2016,7 @@ function EmailModal({ lead, sentEmails = [], onClose, onSent }) {
             <div className="email-modal-actions">
               <span className="email-modal-shortcut" aria-hidden="true">⌘/Ctrl + Enter para enviar</span>
               <button type="button" className="btn btn-ghost" disabled={locked} onClick={onClose}>Cancelar</button>
-              <button type="submit" className="btn btn-primary" disabled={locked || !lead?.work_email || !message.trim()}>
+              <button type="submit" className="btn btn-primary" disabled={locked || !lead?.work_email || !message.trim() || !subject.trim() || ctaUrlInvalid}>
                 {status === "saving" ? "Enviando…" : "Enviar email"}
               </button>
             </div>
