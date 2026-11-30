@@ -4,7 +4,7 @@ import {
   Users, Wallet, CalendarClock, Wrench, BarChart3, Sparkles, HelpCircle,
   Archive, ArchiveRestore, Save, ShieldAlert, ArrowRight, ExternalLink, Eye, PenLine,
 } from "lucide-react";
-import { fetchTouchEvents, logContactFromDashboard, sendLeadEmail, sendProposal } from "../api.js";
+import { fetchTouchEvents, logContactFromDashboard, peekTouchEvents, sendLeadEmail, sendProposal } from "../api.js";
 import { BUSINESS_MODELS } from "../../lib/leadCatalogs.js";
 import { PAISES, detectCountryFromPhone, replaceLadaInPhone, getLada } from "../../lib/paisesLadas.js";
 import {
@@ -95,6 +95,8 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
   const [notesStatus, setNotesStatus] = useState("idle"); // idle | saving | draft | logged | error
   const [touchEvents, setTouchEvents] = useState([]);
   const [touchStatus, setTouchStatus] = useState("idle"); // idle | loading | ok | error
+  // De qué lead son touchEvents: al cambiar de lead, el primer render todavía trae los del anterior.
+  const [touchLeadId, setTouchLeadId] = useState(null);
   const [scoringPopoverOpen, setScoringPopoverOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
@@ -525,12 +527,18 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
   useEffect(() => {
     if (!lead?.lead_id) {
       setTouchEvents([]);
+      setTouchLeadId(null);
       setTouchStatus("idle");
       return;
     }
     let cancelled = false;
-    setTouchStatus("loading");
-    fetchTouchEvents(lead.lead_id)
+    const leadId = lead.lead_id;
+    // Con historial previo (aunque vencido) se pinta de inmediato y se refresca detrás.
+    const cached = peekTouchEvents(leadId);
+    setTouchEvents(cached ? cached.events : []);
+    setTouchLeadId(leadId);
+    setTouchStatus(cached ? "ok" : "loading");
+    fetchTouchEvents(leadId)
       .then((data) => {
         if (cancelled) return;
         setTouchEvents(Array.isArray(data?.events) ? data.events : []);
@@ -538,6 +546,7 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
       })
       .catch(() => {
         if (cancelled) return;
+        if (cached) return; // se queda con el último historial conocido
         setTouchEvents([]);
         setTouchStatus("error");
       });
@@ -550,12 +559,19 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
   const subtitle = lead.company_name || "";
   const scoreTier = getScoreTier(lead.score_priority);
   const aging = timeSince(lead.created_at, lead.lifecycle_stage);
-  const contactedChannels = deriveContactedChannels(touchEvents);
-  const sentEmails = touchEvents.filter((evt) => evt.channel === "email_dashboard" && evt.template);
+  // En el primer render tras cambiar de lead el estado todavía es del anterior: se usa el caché
+  // del lead nuevo (o "cargando") para no mostrar etapa de correo ni canales de otro lead.
+  const touchIsCurrent = touchLeadId === lead.lead_id;
+  const cachedTouch = touchIsCurrent ? null : peekTouchEvents(lead.lead_id);
+  const leadEvents = touchIsCurrent ? touchEvents : (cachedTouch?.events || []);
+  const leadTouchStatus = touchIsCurrent ? touchStatus : (cachedTouch ? "ok" : "loading");
+  const contactedChannels = deriveContactedChannels(leadEvents);
+  const sentEmails = leadEvents.filter((evt) => evt.channel === "email_dashboard" && evt.template);
   // Las notas antiguas (antes de guardar el texto en el historial) no traen note y no se listan.
-  const noteHistory = touchEvents.filter((evt) => evt.channel === "nota_interna" && evt.note);
+  const noteHistory = leadEvents.filter((evt) => evt.channel === "nota_interna" && evt.note);
   // Sin historial cargado no se sabe en qué toque va: no sugerir para no mostrar "primer correo" de más.
-  const emailNext = touchStatus === "ok" ? getEmailNextStep(sentEmails, lead.lifecycle_stage) : null;
+  const emailNext = leadTouchStatus === "ok" ? getEmailNextStep(sentEmails, lead.lifecycle_stage) : null;
+  const emailLoading = leadTouchStatus === "loading";
 
   return (
     <div
@@ -725,7 +741,10 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
                     {emailNext?.due && emailNext.count > 0 && <span className="lead-drawer-action-due" />}
                   </span>
                   <span className="lead-drawer-action-label">
-                    <span>{emailNext?.inSequence ? EMAIL_PRESETS[emailNext.key].action : "Enviar email"}</span>
+                    {/* Mientras carga el historial no se adivina el toque: se muestra un bloque gris. */}
+                    <span className={emailLoading ? "lead-drawer-skeleton-text" : undefined}>
+                      {emailNext?.inSequence ? EMAIL_PRESETS[emailNext.key].action : "Enviar email"}
+                    </span>
                     <span className="lead-drawer-action-sub">{lead.work_email}</span>
                   </span>
                 </button>
@@ -767,7 +786,8 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
               onSaveField={saveIrvingField}
               emailNext={lead.work_email ? emailNext : null}
               onOpenEmail={() => setEmailOpen(true)}
-              noteHistory={touchStatus === "ok" ? noteHistory : null}
+              noteHistory={leadTouchStatus === "ok" ? noteHistory : null}
+              emailLoading={Boolean(lead.work_email) && emailLoading}
             />
           )}
 
@@ -859,15 +879,15 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
             >
               {showTimeline ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               <span>Historial de actividad</span>
-              {touchEvents.length > 0 && (
-                <span className="lead-drawer-collapsible-count">{groupEventsByChannel(touchEvents).length}</span>
+              {leadEvents.length > 0 && (
+                <span className="lead-drawer-collapsible-count">{groupEventsByChannel(leadEvents).length}</span>
               )}
             </button>
             {showTimeline && (
               <div className="lead-drawer-section-body">
                 <TouchTimeline
-                  events={touchEvents}
-                  status={touchStatus}
+                  events={leadEvents}
+                  status={leadTouchStatus}
                 />
               </div>
             )}
@@ -2189,7 +2209,7 @@ function NoteHistory({ notes }) {
   );
 }
 
-function IrvingTracker({ lead, status, error, notes, onNotesChange, onNotesSave, onNotesSaveLog, notesStatus, loggedValue, currentStage, onStageAdvance, onSaveField, emailNext, onOpenEmail, noteHistory }) {
+function IrvingTracker({ lead, status, error, notes, onNotesChange, onNotesSave, onNotesSaveLog, notesStatus, loggedValue, currentStage, onStageAdvance, onSaveField, emailNext, onOpenEmail, noteHistory, emailLoading }) {
   const [pendingPrompt, setPendingPrompt] = useState(null);
 
   const handleStepChange = (step, newValue) => {
@@ -2248,7 +2268,16 @@ function IrvingTracker({ lead, status, error, notes, onNotesChange, onNotesSave,
         </div>
       )}
 
-      {emailNext?.inSequence && onOpenEmail && (
+      {emailLoading && (
+        <div className="irving-email-next irving-email-next--loading" role="status" aria-label="Cargando siguiente paso">
+          <span className="irving-email-next-icon" aria-hidden="true"><Mail size={15} /></span>
+          <div className="irving-email-next-text" aria-hidden="true">
+            <span className="lead-drawer-skeleton-line" />
+            <span className="lead-drawer-skeleton-line lead-drawer-skeleton-line--short" />
+          </div>
+        </div>
+      )}
+      {!emailLoading && emailNext?.inSequence && onOpenEmail && (
         <EmailNextStep next={emailNext} onOpen={onOpenEmail} />
       )}
 

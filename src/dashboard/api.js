@@ -74,6 +74,10 @@ export async function fetchCatalogs() {
   return res.json();
 }
 
+// Peticiones en vuelo por lead: el prefetch del hover y la apertura del drawer comparten la
+// misma respuesta en vez de pedir dos veces a Apps Script (cada viaje tarda alrededor de 1 s).
+const touchEventsInFlight = new Map();
+
 export async function fetchTouchEvents(leadId, { force = false } = {}) {
   if (!SHEETS_ENDPOINT) throw new Error("VITE_SHEETS_ENDPOINT no configurado");
   if (!leadId) throw new Error("leadId requerido");
@@ -81,14 +85,29 @@ export async function fetchTouchEvents(leadId, { force = false } = {}) {
   if (!force && cached && Date.now() - cached.fetchedAt < TOUCH_EVENTS_CACHE_TTL_MS) {
     return { events: cached.events };
   }
-  const data = await postDashboardAction("touchEvents", { lead_id: leadId });
-  handleUnauthorized(data);
-  throwDashboardError(data, "No se pudo cargar el historial");
-  touchEventsCache.set(leadId, {
-    events: Array.isArray(data?.events) ? data.events : [],
-    fetchedAt: Date.now()
-  });
-  return data;
+  if (!force && touchEventsInFlight.has(leadId)) return touchEventsInFlight.get(leadId);
+  const request = (async () => {
+    const data = await postDashboardAction("touchEvents", { lead_id: leadId });
+    handleUnauthorized(data);
+    throwDashboardError(data, "No se pudo cargar el historial");
+    touchEventsCache.set(leadId, {
+      events: Array.isArray(data?.events) ? data.events : [],
+      fetchedAt: Date.now()
+    });
+    return data;
+  })();
+  touchEventsInFlight.set(leadId, request);
+  try {
+    return await request;
+  } finally {
+    if (touchEventsInFlight.get(leadId) === request) touchEventsInFlight.delete(leadId);
+  }
+}
+
+// Último historial conocido del lead aunque ya esté vencido, para pintar algo real al abrir
+// el drawer mientras se refresca en segundo plano. null si nunca se cargó.
+export function peekTouchEvents(leadId) {
+  return touchEventsCache.get(leadId) || null;
 }
 
 export function prefetchTouchEvents(leadId) {
