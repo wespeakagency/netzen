@@ -567,11 +567,15 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
   const leadTouchStatus = touchIsCurrent ? touchStatus : (cachedTouch ? "ok" : "loading");
   const contactedChannels = deriveContactedChannels(leadEvents);
   const sentEmails = leadEvents.filter((evt) => evt.channel === "email_dashboard" && evt.template);
+  const whatsappTouches = getWhatsappTouches(leadEvents);
   // Las notas antiguas (antes de guardar el texto en el historial) no traen note y no se listan.
   const noteHistory = leadEvents.filter((evt) => evt.channel === "nota_interna" && evt.note);
   // Sin historial cargado no se sabe en qué toque va: no sugerir para no mostrar "primer correo" de más.
-  const emailNext = leadTouchStatus === "ok" ? getEmailNextStep(sentEmails, lead.lifecycle_stage) : null;
+  const emailNext = leadTouchStatus === "ok" ? getSequenceNextStep(sentEmails, lead.lifecycle_stage) : null;
   const emailLoading = leadTouchStatus === "loading";
+  // WhatsApp lleva su propio contador de toques, independiente del de correo.
+  const whatsappNext = leadTouchStatus === "ok" ? getSequenceNextStep(whatsappTouches, lead.lifecycle_stage) : null;
+  const whatsappKey = getWhatsappMessageKey(whatsappNext);
 
   return (
     <div
@@ -716,15 +720,21 @@ export function LeadDrawer({ lead, catalogs = {}, onClose, onUpdateLead, onPatch
             <div className="lead-drawer-actions lead-drawer-actions--header">
               {lead.whatsapp && (
                 <a
-                  href={`https://wa.me/${cleanPhone(lead.whatsapp)}?text=${encodeURIComponent(`Hola ${lead.full_name?.split(" ")[0] ?? lead.full_name}, soy del equipo de Netzen. Recibimos tu solicitud en el sitio y me pongo en contacto para conversar sobre tu operacion`)}`}
+                  href={`https://wa.me/${cleanPhone(lead.whatsapp)}?text=${encodeURIComponent(WHATSAPP_PRESETS[whatsappKey].message(lead.full_name?.split(" ")[0] ?? lead.full_name ?? ""))}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="lead-drawer-action lead-drawer-action--whatsapp"
                   onClick={() => handleContactClick("whatsapp_dashboard")}
+                  title={whatsappNext?.count > 0 ? `${whatsappNext.count} ${whatsappNext.count === 1 ? "WhatsApp abierto" : "WhatsApp abiertos"} desde el panel o el aviso` : undefined}
                 >
-                  <span className="lead-drawer-action-icon" aria-hidden="true"><MessageCircle size={16} /></span>
+                  <span className="lead-drawer-action-icon" aria-hidden="true">
+                    <MessageCircle size={16} />
+                    {whatsappNext?.due && whatsappNext.count > 0 && <span className="lead-drawer-action-due" />}
+                  </span>
                   <span className="lead-drawer-action-label">
-                    <span>Abrir WhatsApp</span>
+                    <span className={emailLoading ? "lead-drawer-skeleton-text" : undefined}>
+                      {whatsappNext?.inSequence && whatsappKey === whatsappNext.key ? WHATSAPP_PRESETS[whatsappKey].action : "Abrir WhatsApp"}
+                    </span>
                     <span className="lead-drawer-action-sub">{lead.whatsapp}</span>
                   </span>
                 </a>
@@ -1662,10 +1672,71 @@ const EMAIL_FOLLOWUP_DAYS = 3;
 const EMAIL_SEQUENCE_STAGES = ["nuevo", "contactado", "calificado"];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-// sentEmails viene ordenado del más reciente al más antiguo (igual que touchEvents).
-function getEmailNextStep(sentEmails = [], stage) {
-  const count = sentEmails.length;
-  const lastSent = sentEmails[0] || null;
+// Mensajes precargados del botón de WhatsApp. Mismas 4 fases y claves que EMAIL_SEQUENCE, pero con
+// contador propio. Se envían a mano desde el teléfono del equipo, así que no requieren plantilla de Meta.
+const WHATSAPP_PRESETS = {
+  libre: {
+    action: "Enviar 1er WhatsApp",
+    message: (nombre) =>
+      `Hola ${nombre}, soy del equipo de Netzen. Recibimos tu solicitud en el sitio y me gustaría conocer cómo opera hoy tu empresa. ¿Agendamos 15 minutos esta semana? Dime qué día y hora te acomodan.`,
+  },
+  seguimiento: {
+    action: "Enviar 2º WhatsApp",
+    message: (nombre) =>
+      `Hola ${nombre}, te escribí hace unos días sobre tu solicitud en Netzen. Sé que tu agenda está llena: en 15 minutos te muestro cómo lo resuelven empresas parecidas a la tuya, sin compromiso. ¿Qué día te queda bien?`,
+  },
+  valor: {
+    action: "Enviar 3er WhatsApp",
+    message: (nombre) =>
+      `Hola ${nombre}, una idea rápida: muchas empresas que nos contactan tienen la información repartida entre hojas de cálculo, WhatsApp y correos. Con Netzen la concentran en un solo lugar. Si te sirve, en una llamada de 15 minutos te muestro cómo se vería con tus procesos.`,
+  },
+  cierre: {
+    action: "Enviar cierre por WhatsApp",
+    message: (nombre) =>
+      `Hola ${nombre}, te he escrito un par de veces y entiendo que no es buen momento. Dejo tu solicitud en pausa por ahora. Si más adelante quieres retomarlo, escríbeme por aquí y lo reactivamos. ¡Gracias!`,
+  },
+  // Fuera de la secuencia (propuesta, cerrado o secuencia terminada): saludo sin pedir llamada.
+  general: {
+    action: "Abrir WhatsApp",
+    message: (nombre) => `Hola ${nombre}, soy del equipo de Netzen.`,
+  },
+};
+
+const WHATSAPP_CHANNELS = new Set(["whatsapp", "whatsapp_dashboard", "whatsapp_email"]);
+// Un clic en wa.me no confirma el envío: dos clics seguidos (doble clic, reabrir el chat) cuentan
+// como un solo toque si caen dentro de esta ventana.
+const WHATSAPP_DEDUPE_MS = 12 * 60 * 60 * 1000;
+
+// touchEvents viene del más reciente al más antiguo; el resultado conserva ese orden.
+function getWhatsappTouches(events = []) {
+  const touches = [];
+  for (const evt of events) {
+    if (!WHATSAPP_CHANNELS.has(evt.channel)) continue;
+    const at = new Date(evt.event_at).getTime();
+    const prev = touches[touches.length - 1];
+    const prevAt = prev ? new Date(prev.event_at).getTime() : NaN;
+    if (!Number.isNaN(at) && !Number.isNaN(prevAt) && prevAt - at < WHATSAPP_DEDUPE_MS) continue;
+    touches.push(evt);
+  }
+  return touches;
+}
+
+// Qué mensaje precarga el botón. Si el último toque cae dentro de la ventana de deduplicación,
+// reabrir el chat repite ese mismo mensaje en vez de saltar al siguiente toque.
+function getWhatsappMessageKey(next) {
+  if (!next) return "libre"; // historial cargando: el primer toque es lo más probable
+  const lastAt = next.lastSent ? new Date(next.lastSent.event_at).getTime() : NaN;
+  if (!Number.isNaN(lastAt) && Date.now() - lastAt < WHATSAPP_DEDUPE_MS) {
+    return EMAIL_SEQUENCE[Math.min(next.count, EMAIL_SEQUENCE.length) - 1];
+  }
+  return next.inSequence ? next.key : "general";
+}
+
+// Siguiente toque de una secuencia (correo o WhatsApp) según los toques ya hechos.
+// sent viene ordenado del más reciente al más antiguo (igual que touchEvents).
+function getSequenceNextStep(sent = [], stage) {
+  const count = sent.length;
+  const lastSent = sent[0] || null;
   const complete = count >= EMAIL_SEQUENCE.length;
   const key = EMAIL_SEQUENCE[Math.min(count, EMAIL_SEQUENCE.length - 1)];
   const lastAt = lastSent ? new Date(lastSent.event_at).getTime() : NaN;
@@ -1762,7 +1833,7 @@ function EmailPreview({ to, firstName, subject, message, ctaText, ctaUrl }) {
 }
 
 function EmailModal({ lead, sentEmails = [], onClose, onSent }) {
-  const suggested = getEmailNextStep(sentEmails).key;
+  const suggested = getSequenceNextStep(sentEmails).key;
   const [preset, setPreset] = useState(suggested);
   const [subject, setSubject] = useState(EMAIL_PRESETS[suggested].subject);
   const [message, setMessage] = useState(EMAIL_PRESETS[suggested].message);
