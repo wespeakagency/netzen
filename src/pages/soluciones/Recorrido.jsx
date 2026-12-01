@@ -101,8 +101,6 @@ function FormRecorrido({ form, slug }) {
       }
     });
 
-    trackEvent("form_submit", { form_type: "solucion", route: slug });
-
     try {
       await submitLead({
         formType: "solucion",
@@ -114,10 +112,12 @@ function FormRecorrido({ form, slug }) {
           mensaje: extras.join(" · ")
         }
       });
+      // Solo cuenta como conversión cuando el backend confirmó el envío.
+      trackEvent("form_submit", { form_type: "solucion", route: slug });
       setStatus("sent");
     } catch (err) {
       setStatus("error");
-      setErrorMsg(err instanceof FormSubmitError ? err.message : "Hubo un problema al enviar. Intentá de nuevo.");
+      setErrorMsg(err instanceof FormSubmitError ? err.message : "Hubo un problema al enviar. Inténtalo de nuevo.");
     }
   };
 

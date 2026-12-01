@@ -56,6 +56,13 @@ const selectStyle = {
 
 function CaminoBForm() {
   const renderedAt = useMemo(() => Date.now(), []);
+  // form_start se registra una vez por intento, no en cada campo que recibe foco.
+  const startedRef = useRef(false);
+  const trackFormStart = () => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    trackEvent("form_start", { form_type: "demo" });
+  };
   const [values, setValues] = useState(CAMINO_B_INITIAL);
   const [status, setStatus] = useState("idle");
   const [error, setError] = useState("");
@@ -95,8 +102,6 @@ function CaminoBForm() {
     setFieldErrors({});
     setStatus("sending");
     setError("");
-    trackEvent("form_submit", { form_type: "demo", route: "B" });
-
     try {
       await submitLead({
         formType: "demo",
@@ -118,10 +123,12 @@ function CaminoBForm() {
           mensaje: values.mensaje.trim()
         }
       });
+      // Solo cuenta como conversión cuando el backend confirmó el envío.
+      trackEvent("form_submit", { form_type: "demo", route: "B" });
       setStatus("sent");
     } catch (submissionError) {
       setStatus("error");
-      setError(submissionError instanceof FormSubmitError ? submissionError.message : "Hubo un problema al enviar. Intentá de nuevo.");
+      setError(submissionError instanceof FormSubmitError ? submissionError.message : "Hubo un problema al enviar. Inténtalo de nuevo.");
     }
   }
 
@@ -132,7 +139,7 @@ function CaminoBForm() {
         <p className="eyebrow">EL PRIMER PASO ESTÁ DADO</p>
         <h3>Recibimos tu solicitud<br />de demo guiado.</h3>
         <p>Gracias por compartirnos el contexto de tu empresa. El equipo revisará la información y se pondrá en contacto contigo.</p>
-        <button className="text-button" type="button" onClick={() => { setValues(CAMINO_B_INITIAL); setFieldErrors({}); setError(""); setStatus("idle"); }}>Enviar otra solicitud</button>
+        <button className="text-button" type="button" onClick={() => { startedRef.current = false; setValues(CAMINO_B_INITIAL); setFieldErrors({}); setError(""); setStatus("idle"); }}>Enviar otra solicitud</button>
       </div>
     );
   }
@@ -141,7 +148,7 @@ function CaminoBForm() {
   const fieldClass = (key) => `field${fieldErrors[key] ? " has-error" : ""}`;
 
   return (
-    <form className="lead-form" aria-labelledby="form-heading" onSubmit={handleSubmit} onFocusCapture={() => trackEvent("form_start", { form_type: "demo" })} noValidate>
+    <form className="lead-form" aria-labelledby="form-heading" onSubmit={handleSubmit} onFocusCapture={trackFormStart} noValidate>
       <div className="form-title"><span className="form-step">TU DEMO GUIADO</span><span aria-hidden="true">⌑</span></div>
       <h3 id="form-heading">Agenda tu demo guiado.</h3>
       <p className="form-intro">Déjanos tus datos y cuéntanos qué te gustaría resolver en tu operación.</p>

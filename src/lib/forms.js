@@ -40,12 +40,12 @@ export async function submitLead({ formType, fields, honeypot = "", renderedAt }
   }
 
   if (renderedAt && Date.now() - renderedAt < MIN_FILL_MS) {
-    throw new FormSubmitError("Envío demasiado rápido. Volvé a intentarlo.");
+    throw new FormSubmitError("Envío demasiado rápido. Vuelve a intentarlo.");
   }
 
   if (!HAS_FORMS_BACKEND) {
     throw new FormSubmitError(
-      "El envío de formularios no está configurado en esta versión. Contactanos por WhatsApp o correo."
+      "El envío de formularios no está configurado en esta versión. Contáctanos por WhatsApp o correo."
     );
   }
 
@@ -90,7 +90,7 @@ export async function submitLead({ formType, fields, honeypot = "", renderedAt }
       redirect: "follow"
     });
   } catch (err) {
-    throw new FormSubmitError("No pudimos conectar con el servidor. Revisá tu conexión.", err);
+    throw new FormSubmitError("No pudimos conectar con el servidor. Revisa tu conexión.", err);
   }
 
   if (!response.ok) {

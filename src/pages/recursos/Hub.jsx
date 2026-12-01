@@ -59,7 +59,6 @@ function Newsletter({ compact }) {
     setFieldErrors({});
     setStatus("sending");
     setErrorMsg("");
-    trackEvent("form_submit", { form_type: "newsletter" });
     try {
       await submitLead({
         formType: "newsletter",
@@ -67,10 +66,12 @@ function Newsletter({ compact }) {
         renderedAt,
         fields: { nombre, email }
       });
+      // Solo cuenta como conversión cuando el backend confirmó el envío.
+      trackEvent("form_submit", { form_type: "newsletter" });
       setStatus("sent");
     } catch (err) {
       setStatus("error");
-      setErrorMsg(err instanceof FormSubmitError ? err.message : "Hubo un problema. Intentá de nuevo.");
+      setErrorMsg(err instanceof FormSubmitError ? err.message : "Hubo un problema. Inténtalo de nuevo.");
     }
   };
 

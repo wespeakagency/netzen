@@ -108,8 +108,6 @@ function FormularioContacto({ demo }) {
     setErrorMsg("");
 
     const formType = demo ? "demo" : "diagnostico";
-    trackEvent("form_submit", { form_type: formType, route: situacion });
-
     try {
       await submitLead({
         formType,
@@ -131,10 +129,12 @@ function FormularioContacto({ demo }) {
           mensaje: values.mensaje
         }
       });
+      // Solo cuenta como conversión cuando el backend confirmó el envío.
+      trackEvent("form_submit", { form_type: formType, route: situacion });
       setStatus("sent");
     } catch (err) {
       setStatus("error");
-      setErrorMsg(err instanceof FormSubmitError ? err.message : "Hubo un problema al enviar. Intentá de nuevo.");
+      setErrorMsg(err instanceof FormSubmitError ? err.message : "Hubo un problema al enviar. Inténtalo de nuevo.");
     }
   };
 

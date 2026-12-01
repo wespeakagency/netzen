@@ -56,7 +56,6 @@ function DescargaForm() {
     setFieldErrors({});
     setStatus("sending");
     setErrorMsg("");
-    trackEvent("form_submit", { form_type: "guia_destacada" });
     try {
       await submitLead({
         formType: "guia_destacada",
@@ -64,10 +63,12 @@ function DescargaForm() {
         renderedAt,
         fields: { nombre, email, empresa, guia: GUIA_DESTACADA.title }
       });
+      // Solo cuenta como conversión cuando el backend confirmó el envío.
+      trackEvent("form_submit", { form_type: "guia_destacada" });
       setStatus("sent");
     } catch (err) {
       setStatus("error");
-      setErrorMsg(err instanceof FormSubmitError ? err.message : "Hubo un problema. Intentá de nuevo.");
+      setErrorMsg(err instanceof FormSubmitError ? err.message : "Hubo un problema. Inténtalo de nuevo.");
     }
   };
 

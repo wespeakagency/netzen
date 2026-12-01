@@ -45,7 +45,6 @@ function RegistroForm() {
     setFieldErrors({});
     setStatus("sending");
     setErrorMsg("");
-    trackEvent("form_submit", { form_type: "webinar" });
     try {
       await submitLead({
         formType: "webinar",
@@ -53,10 +52,12 @@ function RegistroForm() {
         renderedAt,
         fields: { nombre, empresa, email, webinar }
       });
+      // Solo cuenta como conversión cuando el backend confirmó el envío.
+      trackEvent("form_submit", { form_type: "webinar" });
       setStatus("sent");
     } catch (err) {
       setStatus("error");
-      setErrorMsg(err instanceof FormSubmitError ? err.message : "Hubo un problema. Intentá de nuevo.");
+      setErrorMsg(err instanceof FormSubmitError ? err.message : "Hubo un problema. Inténtalo de nuevo.");
     }
   };
 
